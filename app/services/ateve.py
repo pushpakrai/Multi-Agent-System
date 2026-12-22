@@ -21,12 +21,22 @@ def search(query, domains=None):
 
 
 
+def _text(value, limit):
+    """Bound untrusted provider fields and tolerate malformed response types."""
+    return value[:limit] if isinstance(value, str) else ""
+
+
 def evidence(results, compact=True):
     blocks = []
-    for i, r in enumerate(results, 1):
-        highlights = r.get('highlights') or []
-        excerpt = '\n'.join(highlights) if isinstance(highlights, list) else str(highlights)
-        body = (excerpt or r.get('snippet')) if compact else (r.get('text') or r.get('snippet') or excerpt)
-        date = r.get('published_date') or r.get('publishedDate') or r.get('published_at') or 'Not supplied'
-        blocks.append(f'[{i}] {r.get("title", "Untitled")}\nURL: {r.get("url", "")}\nPublished: {date}\n{body or "No excerpt"}')
-    return '\n\n'.join(blocks)
+    for i, r in enumerate(results[:5], 1):
+        if not isinstance(r, dict):
+            continue
+        highlights = r.get("highlights")
+        excerpt = "\n".join(_text(x, 1000) for x in highlights[:10] if isinstance(x, str)) if isinstance(highlights, list) else _text(highlights, 5000)
+        snippet = _text(r.get("snippet"), 5000)
+        body = (excerpt or snippet) if compact else (_text(r.get("text"), 5000) or snippet or excerpt)
+        date = _text(r.get("published_date") or r.get("publishedDate") or r.get("published_at"), 80) or "Not supplied"
+        title = _text(r.get("title"), 240) or "Untitled"
+        url = _text(r.get("url"), 2048)
+        blocks.append(f"[{i}] {title}\nURL: {url}\nPublished: {date}\n{body or 'No excerpt'}")
+    return "\n\n".join(blocks)

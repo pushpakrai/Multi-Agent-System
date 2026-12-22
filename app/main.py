@@ -85,7 +85,7 @@ async def recall_memory(settings, store, user_id, question):
 def source_url(value):
     try:
         candidate = urlsplit(str(value))
-        return str(value)[:2048] if candidate.scheme in {"https", "http"} and candidate.hostname else ""
+        return str(value)[:2048] if candidate.scheme in {"https", "http"} and candidate.hostname and not candidate.username and not candidate.password else ""
     except ValueError:
         return ""
 

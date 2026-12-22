@@ -52,3 +52,24 @@ def test_demo_policy_docs_are_marked_sample():
 def test_fresh_state_clears_previous_confidence():
     from app.graph import fresh_state
     assert fresh_state("hello")["confidence"] == -1
+
+
+def test_search_evidence_tolerates_malformed_fields_and_limits_content():
+    from app.services.ateve import evidence
+
+    item = {"title": "T" * 1000, "url": "https://example.com",
+            "highlights": [None, {"unexpected": 1}, "A" * 9000],
+            "text": "B" * 10000}
+    compact = evidence([item] * 9)
+    assert compact.count("https://example.com") == 5
+    assert "A" * 1001 not in compact
+    full = evidence([item], compact=False)
+    assert "B" * 5001 not in full
+
+
+def test_source_urls_reject_credentials_and_unsafe_schemes():
+    from app.main import source_url
+
+    assert source_url("https://example.com/path") == "https://example.com/path"
+    assert source_url("https://user:password@example.com/") == ""
+    assert source_url("javascript:alert(1)") == ""

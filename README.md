@@ -165,3 +165,5 @@ Responses include a compact decision audit with the selected route, source count
 Live routing below 0.65 confidence pauses and asks the user to clarify or consult the provider. No human reviewer is connected. This threshold is a heuristic and model confidence is not calibrated. Approval remains a simulation and never changes a booking. Offline routing does not produce confidence scores. Pending reviews can be rejected safely.
 
 Security testing should include indirect prompt injection and malicious retrieved content. See the [OWASP guidance](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html). These controls do not guarantee resistance to injection.
+
+Research evidence is size-limited and malformed search-result fields are handled defensively. This reduces oversized or malformed provider output but does not prevent prompt injection. Live provider behavior and prompt-injection resistance require separate evaluation.
