@@ -7,6 +7,7 @@ let guest = false;
 let authMode = "login";
 let capability = {};
 let registrationEnabled = true;
+function providerName() { return capability.provider === 'gemini' ? 'Gemini' : 'OpenAI'; }
 
 function add(parent, tag, value, cls) {
   const el = document.createElement(tag);
@@ -70,8 +71,8 @@ function clearWorkspace() {
 function displayMode(mode) {
   $('mode').hidden = false;
   $('mode').textContent = mode === 'demo'
-    ? 'Offline demo • Rule-based routing and sample guidance'
-    : capability.web_search_configured ? 'Live AI · Web search configured · Actions simulated' : 'Live AI · Web search not configured · Current travel facts cannot be verified';
+    ? 'Offline preview · Local rules and sample guidance'
+    : capability.web_search_configured ? providerName() + ' · Live AI · Web search configured · Simulated actions' : providerName() + ' · Live AI · Current travel facts require official sources';
   $('compare-label').hidden = mode === 'demo' || !capability.web_search_configured;
   if (mode === 'demo') $('compare').checked = false;
 }
@@ -181,7 +182,7 @@ function startPreview() {
   guest = true;
   $('auth-panel').hidden = true;
   $('workspace').hidden = false;
-  $('user-label').textContent = 'Guest preview · No account or saved history';
+  $('user-label').textContent = 'Offline workspace · No account or saved history';
   $('account').textContent = 'Guest preview';
   $('logout').textContent = 'Exit preview';
   $('question').maxLength = 1000;
@@ -208,7 +209,7 @@ function setAuthMode(mode) {
   $('login-tab').setAttribute('aria-pressed', String(!isRegister));
   $('register-tab').setAttribute('aria-pressed', String(isRegister));
   $('auth-title').textContent = isRegister ? 'Create your account' : 'Welcome back';
-  $('auth-subtitle').textContent = isRegister ? 'Start your own travel workspace.' : 'Sign in to your travel workspace.';
+  $('auth-subtitle').textContent = isRegister ? 'Start your own travel workspace.' : 'Sign in to access your personal workspace.';
   $('login').textContent = isRegister ? 'Create account →' : 'Sign in →';
   $('password').autocomplete = isRegister ? 'new-password' : 'current-password';
   $('auth-error').textContent = '';
@@ -263,7 +264,7 @@ $('chat').addEventListener('submit', async e => {
       }
     } else {
       $('question').value = q;
-      add($('messages'), 'div', err.message + ' Your draft has been restored.', 'error');
+      add($('messages'), 'div', err.message + ' Your draft has been restored. You can use offline preview without AI calls.', 'error');
     }
   } finally { setBusy(false); scrollChat(); }
 });
@@ -276,7 +277,7 @@ async function initialize() {
     capability = health.capabilities || {};
     registrationEnabled = health.registration_enabled !== false;
     $('status').classList.add('online');
-    $('status').lastChild.textContent = health.mode === 'live' ? (capability.model_configured ? ' Live AI configured' : ' AI key missing') : ' Demo online';
+    $('status').lastChild.textContent = health.mode === 'live' ? (capability.model_configured ? ' ' + providerName() + ' configured' : ' AI key missing') : ' Demo online';
     await loadSession();
   } catch (err) {
     clearWorkspace();

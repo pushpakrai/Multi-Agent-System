@@ -4,10 +4,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#142b39">
+  <meta name="theme-color" content="#111426">
   <title>TripDesk AI — Travel workspace</title>
-  <link rel="stylesheet" href="/static/style.css?v=4">
-  <script src="/static/app.js?v=4" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=5">
+  <script src="/static/app.js?v=5" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -18,9 +18,16 @@
     <section id="auth-panel" class="landing">
       <div class="intro">
         <div class="intro-content">
-          <p class="eyebrow">TRAVEL INTELLIGENCE</p>
-          <h1>A smoother journey starts here.</h1>
+          <p class="eyebrow"><span class="signal"></span> TRAVEL INTELLIGENCE</p>
+          <h1>Plan smarter.<br><span class="gradient-text">Travel further.</span></h1>
           <p class="lead">One workspace for booking guidance, travel questions and assisted decisions.</p>
+          <div class="route-visual" aria-label="TripDesk routes questions to specialized agents">
+            <div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="orbit orbit-c"></div>
+            <span class="orbit-dot dot-a"></span><span class="orbit-dot dot-b"></span>
+            <div class="route-core"><span>✈</span><strong>TripDesk</strong><small>Supervisor</small></div>
+            <div class="route-node node-a"><span>↗</span> Support</div><div class="route-node node-b"><span>◎</span> Research</div>
+            <div class="route-node node-c"><span>↔</span> Booking</div><div class="route-node node-d"><span>✓</span> Approval</div>
+          </div>
           <div class="feature-list">
             <div><span class="feature-icon">↗</span><div><strong>Intelligent routing</strong><p>Specialized agents handle each request.</p></div></div>
             <div><span class="feature-icon">◎</span><div><strong>Transparent answers</strong><p>Inspect sources, routing and response details.</p></div></div>
@@ -30,7 +37,7 @@
         </div>
       </div>
       <div class="auth-card panel">
-        <div class="auth-title"><span class="small-brand">✈</span><h2 id="auth-title">Welcome back</h2><p id="auth-subtitle">Sign in to your travel workspace.</p></div>
+        <div class="auth-title"><span class="small-brand">✈</span><h2 id="auth-title">Welcome back</h2><p id="auth-subtitle">Sign in to access your personal workspace.</p></div>
         <div class="auth-tabs" aria-label="Account action">
           <button id="login-tab" type="button" class="selected" aria-pressed="true">Sign in</button>
           <button id="register-tab" type="button" aria-pressed="false">Create account</button>
@@ -46,8 +53,8 @@
         <button type="button" id="retry-service" class="secondary" hidden>Retry connection</button>
         <div class="guest-option">
           <div class="guest-divider"><span>or explore without an account</span></div>
-          <button type="button" id="guest-preview" class="secondary wide">Try guest preview <span aria-hidden="true">↗</span></button>
-          <p class="muted">Sample agent workflows · No saved chat history</p>
+          <button type="button" id="guest-preview" class="secondary wide">Explore offline preview <span aria-hidden="true">↗</span></button>
+          <p class="muted">No API calls or account required</p>
         </div>
         <p class="muted auth-note">Use a unique TripDesk password. Email identifiers are not verified. Accounts and chats can reset on free hosting.</p>
       </div>
@@ -77,7 +84,7 @@
             <textarea id="question" required maxlength="4000" placeholder="Ask TripDesk about your next journey…"></textarea>
             <div class="composer-row"><label id="compare-label" class="check"><input type="checkbox" id="compare"> Compare evidence lengths</label><button id="send" class="primary">Send <span aria-hidden="true">↑</span></button></div>
           </form>
-          <p class="muted chat-note">Use fictional travel details. All booking actions are simulations.</p>
+          <p class="muted chat-note">Use fictional details only. Live questions may be sent to the configured AI provider. All booking actions are simulations.</p>
         </section>
         <aside class="panel activity-panel">
           <div class="panel-title"><div class="avatar activity-icon">◎</div><div><h2>Agent activity</h2><p class="muted">Decision and evidence inspection</p></div></div>

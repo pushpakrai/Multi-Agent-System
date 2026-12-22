@@ -2,17 +2,18 @@
 
 An authenticated travel support application with LangGraph orchestration, source-aware research, sample policy retrieval, durable approval workflows, and a browser-based chat interface.
 
-**Python 3.12 · FastAPI · LangGraph · SQLite / PostgreSQL · JWT · Docker**
+**Python 3.12 · FastAPI · LangGraph · Google Gemini · SQLite / PostgreSQL · JWT · Docker**
 
 > TripDesk is a demonstration application. Approval never changes a real reservation or makes a payment. Use fictional travel information.
 
-**[Open the deployed demo](https://tripdesk-ai-pushpak.onrender.com/)** — select **Try guest preview** to explore all four routes without registration. The free instance may take a minute to start.
+**[Open the deployed demo](https://tripdesk-ai-pushpak.onrender.com/)** — select **Explore offline preview** to explore all four routes without registration. The free instance may take a minute to start.
 
 ## ✨ Features
 
 | Capability | Implementation |
 | --- | --- |
 | 🎟️ Guest preview | No account, no retained conversation or paid API calls; isolated deterministic graph and simulated approvals |
+| ✨ Dual mode | Gemini-powered answers and structured routing when configured; independent offline preview |
 | 🤖 Agent routing | Four paths for support, booking guidance, research, and approval |
 | 🔐 Authentication | Password hashing with scrypt, signed JWT cookies, expiration and server-side revocation |
 | 💾 Persistence | SQLite accounts, session records and chat history. LangGraph checkpoints use SQLite by default or configured PostgreSQL |
@@ -20,7 +21,7 @@ An authenticated travel support application with LangGraph orchestration, source
 | 📚 Policy retrieval | BM25 over fictional sample guidance; optional OpenAI embeddings and Reciprocal Rank Fusion |
 | 🔎 Live research | Ateve web evidence, numbered citation checks and optional Highlights/full-text token comparison |
 | 🧠 Memory | Local conversation history and optional Pinecone semantic recall in live mode |
-| 🛡️ Safety | OpenAI moderation by default (optional NeMo) in live mode, origin and JSON checks for mutations, per-account request limits |
+| 🛡️ Safety | Gemini generation safety settings and local payment-number filtering; OpenAI moderation / optional NeMo for legacy OpenAI mode, origin and JSON checks for mutations, per-account request limits |
 | 🧪 Quality checks | Offline integration tests, a 20-prompt routing evaluation and GitHub Actions |
 | 🐳 Deployment | Dockerfile and Docker Compose for a single-worker local deployment |
 
@@ -35,7 +36,7 @@ An authenticated travel support application with LangGraph orchestration, source
 
 ## 🚀 Start in offline demo mode
 
-Without an OpenAI key, automatic mode uses deterministic routing rules and sample responses. Set TRIPDESK_MODE=demo to force this mode. No external model, search, or vector database credentials are required. It exercises the same graph structure and real checkpointing used by live mode. The demo safety filter is intentionally limited and is not a substitute for NeMo Guardrails.
+Without a Gemini or OpenAI key, automatic mode uses deterministic routing rules and sample responses. Set TRIPDESK_MODE=demo to force this mode. No external model, search, or vector database credentials are required. It exercises the same graph structure and real checkpointing used by live mode. The demo safety filter is intentionally limited and is not a substitute for NeMo Guardrails.
 
 Clone and install with Python 3.12.
 
@@ -58,27 +59,35 @@ The [interactive API documentation](http://127.0.0.1:8000/docs) is available loc
 
 ## ⚙️ Configure live AI mode
 
-Install the external service integrations.
+Gemini is the preferred generation provider. The default Docker image and core dependencies support Gemini's REST API without another SDK.
 
 ```bash
-python -m pip install -r requirements.txt
+# Set locally in .env, or configure as private environment variables on Render.
+TRIPDESK_MODE=auto
+TRIPDESK_PROVIDER=gemini
+GEMINI_API_KEY=your_private_key
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
-Copy [`.env.example`](.env.example) to `.env` and set `TRIPDESK_MODE=live`. Configure `OPENAI_API_KEY` for actual LLM routing and answers. Ateve search and Pinecone memory are optional and only used when configured. API calls may incur charges. The OpenAI model defaults to `gpt-4o-mini`. The lightweight default safety backend uses OpenAI moderation plus a local payment-number filter; for NeMo install the full requirements and set `TRIPDESK_SAFETY_BACKEND=nemo`. NeMo's model is configured in [guardrails/config.yml](guardrails/config.yml).
+Restart the app. Create an account to use live AI with structured route selection and generated answers; choose **Explore offline preview** for the independent, no-key graph. The live status indicates configuration, not a successful API request. The application never silently replaces a failed live model response with sample text.
+
+Google offers free-tier text generation for eligible projects and models. Check [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing) and your project tier; quotas and availability can change. Do not enable billing if you intend to remain on the free tier. Google Search grounding is not enabled by this application. Current-information research requires separately configured Ateve access; otherwise the app explicitly states that current facts could not be verified.
+
+Use fictional details: free-tier model requests may be used by Google to improve its products. Gemini mode uses provider generation safety settings and local payment-number filtering, not a separate OpenAI moderation service. The legacy OpenAI path remains available by setting `TRIPDESK_PROVIDER=openai` and `OPENAI_API_KEY`; full dependencies are required for optional NeMo and Pinecone integrations.
 
 ### 🌐 Deploy on Render
-The default Docker image includes the OpenAI/LangChain client. Set these environment variables privately in the Render service, never in Git or browser JavaScript:
 
-- `TRIPDESK_MODE=auto` (uses live AI when a key is set), or `live` to require a key.
-- `OPENAI_API_KEY` (your own funded API key).
+Configure only server-side environment variables:
+
+- `TRIPDESK_MODE=auto`, `TRIPDESK_PROVIDER=gemini`, `GEMINI_API_KEY`, and optionally `GEMINI_MODEL`.
 - `TRIPDESK_PUBLIC_ORIGIN` (exact HTTPS service URL), `TRIPDESK_SECURE_COOKIES=true`, and a strong `TRIPDESK_JWT_SECRET`.
 - `TRIPDESK_LIVE_DAILY_LIMIT=30` (global chat-request quota, **not** a hard dollar cap; free-instance restarts reset the local counter).
 
-`GET /health` reports configured capabilities without exposing keys; it does not verify provider credentials. Web research returns an explicit unavailable message if Ateve is missing. Render free instances can sleep/reset local accounts, history, checkpoints and limits. Keep external-provider budgets and usage alerts configured separately. For durable storage, use a persistent volume and avoid multiple application workers.
+Keys must never be embedded in Git, frontend JavaScript, screenshots or logs. Rotate exposed keys in Google AI Studio. `GET /health` reports configured capabilities without revealing secrets or verifying provider credentials. Render free instances can sleep and reset local accounts, history, checkpoints and rate limits. For durable storage, use a persistent volume and a single application worker.
 
-An existing Pinecone index must be dense, cosine and 1,536-dimensional. The app attempts to initialize it when semantic memory is used. If semantic memory is unavailable, local account history remains available. Live safety checks fail closed on service errors.
+In legacy OpenAI mode, an existing Pinecone index must be dense, cosine and 1,536-dimensional. The app attempts to initialize it when semantic memory is used. If semantic memory is unavailable, local account history remains available. Live safety checks fail closed on service errors.
 
-Sample policy documents live in [app/data/sample_policies.json](app/data/sample_policies.json). They are fictional guidance, never current airline rules. Set `TRIPDESK_SEMANTIC_POLICY_SEARCH=true` to add OpenAI embedding similarity to BM25 results using Reciprocal Rank Fusion. If the embedding service fails, retrieval falls back to BM25.
+Sample policy documents live in [app/data/sample_policies.json](app/data/sample_policies.json). They are fictional guidance, never current airline rules. In legacy OpenAI mode, set `TRIPDESK_SEMANTIC_POLICY_SEARCH=true` to add OpenAI embedding similarity to BM25 results using Reciprocal Rank Fusion. If the embedding service fails, retrieval falls back to BM25.
 
 Live research uses Ateve. Compare mode makes an additional answer-generation call only when the returned sources include both Highlights and full text. The UI shows answer-generation token usage when provided. Citation checks verify numbered references against returned URLs; they do not prove each claim is supported.
 
@@ -139,7 +148,7 @@ python evaluate_routes.py --demo
 
 The tests exercise real LangGraph execution and SQLite persistence, JWT validation/revocation, account isolation, approval replay protection, rate limits, policy retrieval and citation-reference checks. The PostgreSQL integration test runs when `TRIPDESK_TEST_POSTGRES_DSN` is set to a disposable test database.
 
-The evaluator contains 20 labelled single-turn prompts. Preview them with `python evaluate_routes.py`. Run `--demo` for the deterministic rules or `--run` with an OpenAI key for the live supervisor. The latter makes paid calls and measures routing only.
+The evaluator contains 20 labelled single-turn prompts. Preview them with `python evaluate_routes.py`. Run `--demo` for the deterministic rules or `--run` with a configured Gemini or OpenAI key for the live supervisor. The latter makes provider calls and measures routing only.
 
 ```bash
 python evaluate_routes.py --run > routing-report.json
@@ -155,7 +164,7 @@ Copy `.env.example` to `.env`, then run:
 docker compose up --build
 ```
 
-The default image includes the lightweight live OpenAI client. To use optional NeMo or Pinecone, build with `INSTALL_LIVE=true` and set the relevant configuration. The Compose volume retains local account data and checkpoints. An external PostgreSQL DSN must be reachable from the container.
+The default image includes the lightweight Gemini REST integration and legacy OpenAI client. To use optional NeMo or Pinecone, build with `INSTALL_LIVE=true` and set the relevant configuration. The Compose volume retains local account data and checkpoints. An external PostgreSQL DSN must be reachable from the container.
 
 ## 🔐 Deployment considerations
 
