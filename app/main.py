@@ -22,7 +22,8 @@ from pydantic import BaseModel, Field, StrictBool, field_validator
 
 from app.auth import COOKIE, DUMMY_HASH, authenticate, hash_password, issue, verify_password
 from app.graph import APPROVED, DECLINED, build_graph, checkpoint_store, fresh_state, pending_approval, thread_config
-from app.settings import ROOT, Settings
+from app.settings import ROOT, Settings, model_provider, model_configured
+from app.services.gemini import GeminiBlocked
 from app.store import Store
 
 logger = logging.getLogger(__name__)
@@ -80,6 +81,11 @@ def set_session(response, settings, token):
 async def safety(settings, messages):
     if settings.mode == "demo":
         from app.demo import allowed
+    elif model_provider() == "gemini":
+        # Gemini applies provider safety thresholds on each generation. Local
+        # checks also prevent payment-style numbers from being sent or returned.
+        return not bool(re.search(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)",
+                                  "\n".join(m.get("content", "") for m in messages)))
     elif settings.safety_backend == "nemo":
         from app.services.safety import allowed
     else:
@@ -90,7 +96,7 @@ async def safety(settings, messages):
 async def recall_memory(settings, store, user_id, question):
     history = await asyncio.to_thread(store.history, user_id, 4)
     local = "\n".join(f"User: {r['question']}\nAssistant: {r['reply'].get('answer', '')}" for r in history)
-    if settings.mode == "live" and os.getenv("PINECONE_API_KEY", "").strip():
+    if settings.mode == "live" and model_provider() == "openai" and os.getenv("PINECONE_API_KEY", "").strip():
         try:
             from app.services.memory import recall
             remote = await asyncio.to_thread(recall, user_id, question)
@@ -148,7 +154,7 @@ async def complete(settings, store, user_id, result, elapsed):
             "policy_mode": result.get("policy_mode") or "",
             "usage": result.get("usage") or {},
             "elapsed_ms": elapsed,
-            "guardrails": "demo filter" if settings.mode == "demo" else ("NeMo passed" if settings.safety_backend == "nemo" else "Moderation passed"),
+            "guardrails": "demo filter" if settings.mode == "demo" else ("Gemini safety settings + local payment filter" if model_provider() == "gemini" else ("NeMo passed" if settings.safety_backend == "nemo" else "Moderation passed")),
             "decision_audit": {"route": result.get("route"), "confidence": result.get("confidence", -1),
                                "review_required": result.get("route") == "approval",
                                "review_kind": result.get("review_kind") or ("action" if result.get("route") == "approval" else None),
@@ -163,7 +169,7 @@ async def complete(settings, store, user_id, result, elapsed):
         if result.get("error"):
             reply["search_status"] = "unavailable"
     reply["memory_status"] = "local"
-    if settings.mode == "live" and reply["route"] != "guardrails" and os.getenv("PINECONE_API_KEY", "").strip():
+    if settings.mode == "live" and model_provider() == "openai" and reply["route"] != "guardrails" and os.getenv("PINECONE_API_KEY", "").strip():
         try:
             from app.services.memory import remember
             await asyncio.to_thread(remember, user_id, question, answer)
@@ -231,9 +237,10 @@ def create_app(settings: Settings | None = None):
     def health(request: Request):
         cfg = request.app.state.settings
         return {"status": "ok", "mode": cfg.mode,
-                "capabilities": {"model_configured": cfg.mode == "live" and bool(os.getenv("OPENAI_API_KEY", "").strip()),
+                "capabilities": {"model_configured": cfg.mode == "live" and model_configured(),
+                                 "provider": model_provider() if cfg.mode == "live" else "offline",
                                  "web_search_configured": cfg.mode == "live" and bool(os.getenv("ATEVE_API_KEY", "").strip()),
-                                 "semantic_memory_configured": cfg.mode == "live" and bool(os.getenv("PINECONE_API_KEY", "").strip())},
+                                 "semantic_memory_configured": cfg.mode == "live" and model_provider() == "openai" and bool(os.getenv("PINECONE_API_KEY", "").strip())},
                 "registration_enabled": cfg.allow_registration, "guest_preview": True}
 
     @api.post("/api/preview", dependencies=[Depends(require_json_origin)])
@@ -337,7 +344,7 @@ def create_app(settings: Settings | None = None):
             if await asyncio.to_thread(pending_approval, state.workflow, uid):
                 raise HTTPException(409, "Resolve the pending approval first.")
             if state.settings.mode == "live":
-                if not os.getenv("OPENAI_API_KEY", "").strip():
+                if not model_configured():
                     raise HTTPException(503, "Live AI is not configured. Contact the administrator.")
                 # Global quota limits paid traffic across newly created accounts, too.
                 await asyncio.to_thread(limited, state.store, "live-chat-global", state.settings.live_daily_limit, 86400)
@@ -354,6 +361,8 @@ def create_app(settings: Settings | None = None):
                             "decision_audit": {"route": "approval", "confidence": result.get("confidence", -1),
                                                "review_required": True, "source_count": 0}}
                 return await complete(state.settings, state.store, uid, result, round((time.perf_counter()-started)*1000))
+            except GeminiBlocked:
+                return {"answer": "Request or response blocked by Gemini safety settings.", "route": "guardrails", "mode": state.settings.mode}
             except Exception as exc:
                 logger.error("Chat failed (%s)", type(exc).__name__)
                 status = getattr(exc, "status_code", None)

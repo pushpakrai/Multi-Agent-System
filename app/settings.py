@@ -10,6 +10,20 @@ ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT / ".env")
 
 
+def model_provider() -> str:
+    provider = os.getenv("TRIPDESK_PROVIDER", "auto").lower()
+    if provider == "auto":
+        return "gemini" if os.getenv("GEMINI_API_KEY", "").strip() else "openai"
+    if provider not in {"gemini", "openai"}:
+        raise ValueError("TRIPDESK_PROVIDER must be auto, gemini or openai")
+    return provider
+
+
+def model_configured() -> bool:
+    key = "GEMINI_API_KEY" if model_provider() == "gemini" else "OPENAI_API_KEY"
+    return bool(os.getenv(key, "").strip())
+
+
 def _flag(name: str, default: bool = False) -> bool:
     return os.getenv(name, str(default)).lower() in {"1", "true", "yes"}
 
@@ -60,7 +74,7 @@ class Settings:
             raise ValueError("Set TRIPDESK_JWT_SECRET before enabling secure cookies")
         mode = os.getenv("TRIPDESK_MODE", "auto").lower()
         if mode == "auto":
-            mode = "live" if os.getenv("OPENAI_API_KEY", "").strip() else "demo"
+            mode = "live" if model_configured() else "demo"
         return cls(
             data_dir=directory,
             jwt_secret=secret or _local_secret(directory),

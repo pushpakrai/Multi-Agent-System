@@ -76,7 +76,8 @@ def build_graph(settings, checkpointer):
     for name in ("supervisor", "support", "booking", "research", "response"):
         if name == "booking" and settings.mode == "live":
             def booking_node(state):
-                return nodes.booking(state, semantic=settings.semantic_policy_search)
+                from app.settings import model_provider
+                return nodes.booking(state, semantic=settings.semantic_policy_search and model_provider() == "openai")
             graph.add_node(name, booking_node)
         else:
             graph.add_node(name, getattr(nodes, name))
