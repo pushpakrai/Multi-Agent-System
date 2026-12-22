@@ -97,8 +97,8 @@ function showPending(reply) {
   pending = reply;
   const content = add($('messages'), 'div', reply.approval.notice + '\n' + reply.approval.operation, 'message');
   const actions = add(content, 'div', '', 'approval-actions');
-  for (const decision of [true, false]) {
-    const button = add(actions, 'button', decision ? 'Approve' : 'Reject', decision ? '' : 'secondary');
+  for (const decision of (reply.approval.kind === "uncertain" ? [false] : [true, false])) {
+    const button = add(actions, 'button', decision ? 'Approve' : (reply.approval.kind === 'uncertain' ? 'Close review' : 'Reject'), decision ? '' : 'secondary');
     button.addEventListener('click', async () => {
       if (busy) return;
       setBusy(true);

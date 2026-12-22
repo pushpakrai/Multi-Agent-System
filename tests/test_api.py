@@ -159,3 +159,22 @@ def test_postgres_checkpoint_survives_restart(settings):
         c.cookies.set(COOKIE, session_token)
         assert c.get("/api/session").json()["pending"]["approval_id"] == token
         assert decide(c, token, True).status_code == 200
+
+
+def test_uncertain_review_does_not_claim_booking_approval(settings, monkeypatch):
+    from app import demo
+
+    monkeypatch.setattr(demo, "supervisor", lambda state: {
+        "route": "approval", "reason": "Uncertain intent",
+        "confidence": 0.2, "review_kind": "uncertain"
+    })
+    with TestClient(create_app(settings)) as c:
+        register(c)
+        pending = chat(c, "Can you help me with this?").json()
+        assert pending["approval"]["kind"] == "uncertain"
+        assert "No human reviewer is connected" in pending["approval"]["notice"]
+        reply = decide(c, pending["approval_id"], True).json()
+        assert "clarify" in reply["answer"]
+        assert "approved" not in reply["answer"].lower()
+        assert reply["decision_audit"]["review_kind"] == "uncertain"
+        assert decide(c, pending["approval_id"], True).status_code == 409

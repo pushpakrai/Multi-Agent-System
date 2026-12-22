@@ -13,6 +13,7 @@ class State(TypedDict, total=False):
     route: str
     reason: str
     confidence: float
+    review_kind: str
     query: str
     results: list
     context: str
@@ -31,7 +32,14 @@ DECLINED = "Your request was declined. No changes have been made."
 
 
 def approval(state):
-    decision = interrupt({"operation": state["question"], "notice": "Please review and approve this request."})
+    uncertain = state.get("review_kind") == "uncertain"
+    notice = ("The assistant could not determine the intent. No human reviewer is connected. "
+              "Please clarify your request or consult the provider." if uncertain
+              else "Please review and approve this request.")
+    decision = interrupt({"operation": state["question"], "notice": notice,
+                          "kind": "uncertain" if uncertain else "action"})
+    if uncertain:
+        return {"answer": "Review closed. Please clarify your request or contact the provider."}
     return {"answer": APPROVED if decision is True else DECLINED}
 
 
@@ -99,4 +107,4 @@ def pending_approval(workflow, user_id):
 def fresh_state(question, compare=False, memory=""):
     return {"question": question, "compare": compare, "memory": memory, "results": [],
             "context": "", "query": "", "error": "", "comparison": {}, "usage": {},
-            "answer": "", "route": "", "reason": "", "confidence": -1.0, "policy_sources": [], "policy_mode": ""}
+            "answer": "", "route": "", "reason": "", "confidence": -1.0, "review_kind": "", "policy_sources": [], "policy_mode": ""}

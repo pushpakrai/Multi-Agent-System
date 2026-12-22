@@ -133,6 +133,7 @@ async def complete(settings, store, user_id, result, elapsed):
             "guardrails": "demo filter" if settings.mode == "demo" else "passed",
             "decision_audit": {"route": result.get("route"), "confidence": result.get("confidence", -1),
                                "review_required": result.get("route") == "approval",
+                               "review_kind": result.get("review_kind") or ("action" if result.get("route") == "approval" else None),
                                "source_count": len(sources(result))},
         }
         comparison = result.get("comparison") or {}
