@@ -2,6 +2,7 @@
 """TripDesk API, authenticated browser sessions and durable approval workflow."""
 import asyncio
 from contextlib import asynccontextmanager
+from dataclasses import replace
 import hmac
 import logging
 import os
@@ -16,6 +17,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from langgraph.types import Command
+from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel, Field, StrictBool, field_validator
 
 from app.auth import COOKIE, DUMMY_HASH, authenticate, hash_password, issue, verify_password
@@ -39,6 +41,11 @@ class Credentials(BaseModel):
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     compare: bool = False
+
+
+class PreviewRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+    approved: StrictBool | None = None
 
 
 class ApprovalRequest(BaseModel):
@@ -227,7 +234,55 @@ def create_app(settings: Settings | None = None):
                 "capabilities": {"model_configured": cfg.mode == "live" and bool(os.getenv("OPENAI_API_KEY", "").strip()),
                                  "web_search_configured": cfg.mode == "live" and bool(os.getenv("ATEVE_API_KEY", "").strip()),
                                  "semantic_memory_configured": cfg.mode == "live" and bool(os.getenv("PINECONE_API_KEY", "").strip())},
-                "registration_enabled": cfg.allow_registration}
+                "registration_enabled": cfg.allow_registration, "guest_preview": True}
+
+    @api.post("/api/preview", dependencies=[Depends(require_json_origin)])
+    async def preview(body: PreviewRequest, request: Request):
+        """Cost-free, stateless demo; never use provider credentials or account history."""
+        state = request.app.state
+        await asyncio.to_thread(limited, state.store, f"preview:{client_key(request)}", 15, 60)
+        await asyncio.to_thread(limited, state.store, "preview-global", 120, 60)
+        cfg = replace(state.settings, mode="demo", semantic_policy_search=False)
+        question = body.question.strip()
+        if not question or not await safety(cfg, [{"role": "user", "content": question}]):
+            return {"route": "guardrails", "mode": "demo", "answer": "Request blocked by demo safety filter."}
+        started = time.perf_counter()
+
+        def run():
+            # Each request uses an isolated, short-lived checkpoint store.
+            workflow = build_graph(cfg, InMemorySaver())
+            uid = uuid4().hex
+            config = thread_config(uid)
+            result = workflow.invoke(fresh_state(question), config)
+            pending = pending_approval(workflow, uid)
+            if body.approved is not None:
+                if pending is None:
+                    raise HTTPException(409, "This question does not require a simulated approval.")
+                result = workflow.invoke(Command(resume=body.approved), config)
+                pending = None
+            return result, pending
+
+        try:
+            result, pending = await asyncio.to_thread(run)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.error("Guest preview failed (%s)", type(exc).__name__)
+            raise HTTPException(503, "Preview temporarily unavailable. Please try again.") from None
+        audit = {"route": result["route"], "confidence": result.get("confidence", -1),
+                 "review_required": result["route"] == "approval", "source_count": 0}
+        if pending:
+            # No durable approval token is issued; decisions rerun the demo question.
+            return {"route": "approval", "approval": pending["approval"], "mode": "demo",
+                    "decision_audit": audit}
+        answer = str(result.get("answer") or "")
+        if not await safety(cfg, [{"role": "assistant", "content": answer}]):
+            return {"route": "guardrails", "mode": "demo", "answer": "Response blocked by demo safety filter."}
+        return {"answer": answer, "route": result["route"], "mode": "demo", "sources": [],
+                "policy_sources": [{"id": p["id"], "title": p["title"]} for p in result.get("policy_sources", [])],
+                "policy_mode": result.get("policy_mode") or "", "guardrails": "demo filter",
+                "memory_status": "not retained (guest preview)", "decision_audit": audit,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000)}
 
     @api.post("/api/register", dependencies=[Depends(require_json_origin)], status_code=201)
     def register(body: Credentials, request: Request, response: Response):

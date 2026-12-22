@@ -258,3 +258,49 @@ def test_live_research_without_search_key(monkeypatch):
     research = agents.research({"question": "Current travel rules?"})
     assert research["error"] and not research["results"]
     assert "could not be verified" in agents.response({"route": "research", **research})["answer"]
+
+
+def test_guest_preview_isolated_and_free(settings, monkeypatch):
+    # A configured live provider must never be invoked by guest traffic.
+    from app import agents
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only-placeholder")
+    def forbidden(*args, **kwargs):
+        raise AssertionError("guest called a paid model")
+    monkeypatch.setattr(agents, "get_llm", forbidden)
+    with TestClient(create_app(replace(settings, mode="live", live_daily_limit=1))) as c:
+        assert c.get("/health").json()["guest_preview"] is True
+        for q, route in [
+            ("What should I pack for a beach trip?", "support"),
+            ("How do I change a flight date?", "booking"),
+            ("What are the current baggage rules?", "research"),
+        ]:
+            response = c.post("/api/preview", json={"question": q})
+            assert response.status_code == 200, response.text
+            reply = response.json()
+            assert reply["mode"] == "demo"
+            assert reply["route"] == route
+            assert reply["memory_status"] == "not retained (guest preview)"
+        assert c.get("/api/session").status_code == 401
+        assert register(c).status_code == 201
+        assert c.get("/api/session").json()["history"] == []
+        assert c.get("/api/session").json()["pending"] is None
+
+
+def test_guest_preview_simulated_approval_and_validation(client):
+    q = "Cancel my hotel reservation."
+    preview = lambda **kwargs: client.post("/api/preview", json={"question": q, **kwargs})
+    pending = preview().json()
+    assert pending["route"] == "approval" and "approval_id" not in pending
+    assert "approved" in preview(approved=True).json()["answer"]
+    assert "declined" in preview(approved=False).json()["answer"]
+    assert preview(approved="true").status_code == 422
+    assert client.post("/api/preview", json={"question": "What is a layover?", "approved": True}).status_code == 409
+    assert client.post("/api/preview", json={"question": "1234567890123456"}).json()["route"] == "guardrails"
+    assert client.post("/api/preview", json={"question": "a"*1001}).status_code == 422
+    assert client.post("/api/preview", json={"question": q}, headers={"Origin": "https://evil.example"}).status_code == 403
+
+
+def test_guest_preview_rate_limit(client):
+    for _ in range(15):
+        assert client.post("/api/preview", json={"question": "What is a layover?"}).status_code == 200
+    assert client.post("/api/preview", json={"question": "What is a layover?"}).status_code == 429
