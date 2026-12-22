@@ -198,3 +198,10 @@ def test_email_identifier_registration_login_and_duplicate(client):
     assert client.post("/api/login", json=credentials).status_code == 200
     assert client.post("/api/register", json=credentials).status_code == 409
     assert client.post("/api/register", json={"username": "bad@@example.com", "password": PASSWORD}).status_code == 422
+
+
+def test_home_head_probe_and_page(client):
+    probe = client.head("/")
+    assert probe.status_code == 200
+    assert probe.content == b""
+    assert client.get("/").status_code == 200

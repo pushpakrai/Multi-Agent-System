@@ -184,6 +184,10 @@ def create_app(settings: Settings | None = None):
         response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
+    @api.head("/", include_in_schema=False)
+    def home_probe():
+        return Response(status_code=200)
+
     @api.get("/")
     def home(request: Request):
         return templates.TemplateResponse(request=request, name="index.html")
