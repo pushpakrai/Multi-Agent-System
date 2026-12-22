@@ -4,58 +4,84 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>TripDesk AI</title>
-  <link rel="stylesheet" href="/static/style.css">
-  <script src="/static/app.js" defer></script>
+  <meta name="theme-color" content="#142b39">
+  <title>TripDesk AI — Travel workspace</title>
+  <link rel="stylesheet" href="/static/style.css?v=3">
+  <script src="/static/app.js?v=3" defer></script>
 </head>
 <body>
-  <header><strong>✈ TripDesk AI</strong><span id="account">Travel support</span></header>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="TripDesk home"><span class="brand-icon" aria-hidden="true">✈</span><strong>TripDesk<span> AI</span></strong></a>
+    <div class="header-right"><span class="status-pill" id="status"><i></i> Checking service</span><span id="account">Travel support</span></div>
+  </header>
   <main>
-    <section class="intro">
-      <p class="eyebrow">YOUR AI TRAVEL ASSISTANT</p>
-      <h1>How can we help you travel?</h1>
-      <p>Ask about booking procedures, travel preparation or current travel information.</p>
-      <p id="mode" class="mode" hidden></p>
-    </section>
-
-    <section id="auth-panel" class="panel auth-panel">
-      <h2>Sign in or create an account</h2>
-      <form id="auth-form">
-        <label for="username">Username or email</label>
-        <input id="username" name="username" minlength="3" maxlength="120" pattern="[a-zA-Z0-9_.+\-]+(@[a-zA-Z0-9.\-]+)?" autocomplete="username" required>
-        <label for="password">Password</label>
-        <input id="password" name="password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required>
-        <div class="auth-actions">
-          <button type="submit" id="login">Sign in</button>
-          <button type="button" id="register" class="secondary">Create account</button>
+    <section id="auth-panel" class="landing">
+      <div class="intro">
+        <div class="intro-content">
+          <p class="eyebrow">TRAVEL INTELLIGENCE</p>
+          <h1>A smoother journey starts here.</h1>
+          <p class="lead">One workspace for booking guidance, travel questions and assisted decisions.</p>
+          <div class="feature-list">
+            <div><span class="feature-icon">↗</span><div><strong>Intelligent routing</strong><p>Specialized agents handle each request.</p></div></div>
+            <div><span class="feature-icon">◎</span><div><strong>Transparent answers</strong><p>Inspect sources, routing and response details.</p></div></div>
+            <div><span class="feature-icon">✓</span><div><strong>Stay in control</strong><p>Review simulated booking changes before approval.</p></div></div>
+          </div>
+          <div class="intro-note">No real reservations or payments are made.</div>
         </div>
-      </form>
-      <p class="muted">Create a TripDesk account with a unique password of at least 12 characters. Email identifiers are not verified and do not enable Google sign-in. Demo accounts and chat history can disappear when free hosting restarts.</p>
-      <p id="auth-error" role="alert" class="error"></p>
+      </div>
+      <div class="auth-card panel">
+        <div class="auth-title"><span class="small-brand">✈</span><h2 id="auth-title">Welcome back</h2><p id="auth-subtitle">Sign in to your travel workspace.</p></div>
+        <div class="auth-tabs" aria-label="Account action">
+          <button id="login-tab" type="button" class="selected" aria-pressed="true">Sign in</button>
+          <button id="register-tab" type="button" aria-pressed="false">Create account</button>
+        </div>
+        <form id="auth-form">
+          <label for="username">Username or email</label>
+          <input id="username" name="username" minlength="3" maxlength="120" autocomplete="username" placeholder="you@example.com" required>
+          <label for="password">Password</label>
+          <div class="password-field"><input id="password" name="password" type="password" minlength="12" maxlength="128" autocomplete="current-password" placeholder="At least 12 characters" required><button id="toggle-password" type="button" class="text-button" aria-label="Show password">Show</button></div>
+          <button type="submit" id="login" class="primary wide">Sign in <span aria-hidden="true">→</span></button>
+        </form>
+        <p id="auth-error" role="alert" class="error"></p>
+        <p class="muted auth-note">Use a unique TripDesk password. Email identifiers are not verified. Accounts and chats can reset on free hosting.</p>
+      </div>
     </section>
 
     <div id="workspace" hidden>
-      <div class="workspace-bar"><span id="user-label"></span><button id="logout" class="secondary">Sign out</button></div>
+      <div class="workspace-bar">
+        <div><p class="eyebrow">YOUR WORKSPACE</p><h1>Where can we help?</h1><p id="user-label" class="muted"></p></div>
+        <button id="logout" class="secondary">Sign out ↗</button>
+      </div>
+      <div id="mode" class="mode" role="status"></div>
       <div class="layout">
         <section class="panel chat-panel">
-          <h2>Customer support</h2>
-          <div id="messages" aria-live="polite"></div>
+          <div class="panel-title"><div class="avatar">✈</div><div><h2>Travel assistant</h2><p class="muted">Ask a question or request a review.</p></div><span class="chat-status">● Ready</span></div>
+          <div id="messages" aria-live="polite" role="log"></div>
+          <div id="welcome" class="welcome">
+            <h3>What are you planning?</h3><p>Choose a starting point or type your own question.</p>
+            <div class="prompts">
+              <button class="prompt" data-question="What should I pack for a weekend beach trip?"><span>☀</span> Packing advice <b>↗</b></button>
+              <button class="prompt" data-question="How do I change a flight date?"><span>↔</span> Booking guidance <b>↗</b></button>
+              <button class="prompt" data-question="What are the current cabin baggage rules?"><span>◎</span> Research travel rules <b>↗</b></button>
+              <button class="prompt" data-question="Cancel my hotel reservation."><span>✓</span> Simulated approval <b>↗</b></button>
+            </div>
+          </div>
           <form id="chat">
-            <label for="question">Your travel question</label>
-            <textarea id="question" required maxlength="4000" placeholder="How do I change a flight date?"></textarea>
-            <label id="compare-label" class="check"><input type="checkbox" id="compare"> Compare full text with Highlights (extra model call)</label>
-            <button id="send">Send</button>
+            <label for="question" class="sr-only">Your travel question</label>
+            <textarea id="question" required maxlength="4000" placeholder="Ask TripDesk about your next journey…"></textarea>
+            <div class="composer-row"><label id="compare-label" class="check"><input type="checkbox" id="compare"> Compare evidence lengths</label><button id="send" class="primary">Send <span aria-hidden="true">↑</span></button></div>
           </form>
-          <p class="muted">Approvals are simulated. Use fictional travel details.</p>
+          <p class="muted chat-note">Use fictional travel details. All booking actions are simulations.</p>
         </section>
         <aside class="panel activity-panel">
-          <h2>Agent activity</h2>
-          <div id="trace">Choose a question to inspect the workflow.</div>
-          <div id="sources"></div>
+          <div class="panel-title"><div class="avatar activity-icon">◎</div><div><h2>Agent activity</h2><p class="muted">Decision and evidence inspection</p></div></div>
+          <div id="trace" class="trace">Send a question to inspect the workflow.</div>
+          <h3 class="section-label">Evidence sources</h3><div id="sources"><p class="muted">Sources appear when available.</p></div>
           <div id="tokens"></div>
         </aside>
       </div>
     </div>
+    <footer><span>TripDesk AI</span><span>Multi-agent travel support · <a href="/docs">API documentation</a></span></footer>
   </main>
 </body>
 </html>

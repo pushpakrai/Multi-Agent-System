@@ -3,6 +3,9 @@ const $ = id => document.getElementById(id);
 let busy = false;
 let pending = null;
 let authenticated = false;
+let authMode = "login";
+let capability = {};
+let registrationEnabled = true;
 
 function add(parent, tag, value, cls) {
   const el = document.createElement(tag);
@@ -14,17 +17,26 @@ function add(parent, tag, value, cls) {
 function scrollChat() { $('messages').scrollTop = $('messages').scrollHeight; }
 function setBusy(value) {
   busy = value;
-  for (const id of ['login', 'register', 'logout']) $(id).disabled = value;
+  for (const id of ['login', 'login-tab', 'register-tab', 'logout']) $(id).disabled = value;
+  $('register-tab').disabled = value || !registrationEnabled;
   $('send').disabled = value || Boolean(pending);
+  $('question').disabled = value || Boolean(pending);
 }
 async function request(path, body) {
   const options = body === undefined ? {} : {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
   };
-  const res = await fetch(path, {...options, credentials: 'same-origin', cache: 'no-store'});
-  const json = await res.json();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 150000);
+  let res, json;
+  try {
+    res = await fetch(path, {...options, credentials: 'same-origin', cache: 'no-store', signal: controller.signal});
+    try { json = await res.json(); } catch (_) { json = {}; }
+  } catch (_) {
+    throw new Error('Could not reach TripDesk. The free server may be waking up. Please retry.');
+  } finally { clearTimeout(timer); }
   if (!res.ok) {
-    const err = new Error(typeof json.detail === 'string' ? json.detail : 'Please check your input.');
+    const err = new Error(typeof json.detail === 'string' ? json.detail : (res.status >= 500 ? 'Service temporarily unavailable. Please try again.' : 'Please check your input.'));
     err.status = res.status;
     throw err;
   }
@@ -42,18 +54,22 @@ function clearWorkspace() {
   $('account').textContent = 'Travel support';
   $('mode').hidden = true;
   $('password').value = '';
+  $('question').value = '';
+  $('welcome').hidden = false;
+  $('auth-error').textContent = '';
 }
 function displayMode(mode) {
   $('mode').hidden = false;
   $('mode').textContent = mode === 'demo'
     ? 'Offline demo • Rule-based routing and sample guidance'
-    : 'Live AI mode • External services may incur API charges';
-  $('compare-label').hidden = mode === 'demo';
+    : capability.web_search_configured ? 'Live AI · Web search configured · Actions simulated' : 'Live AI · Web search not configured · Current travel facts cannot be verified';
+  $('compare-label').hidden = mode === 'demo' || !capability.web_search_configured;
   if (mode === 'demo') $('compare').checked = false;
 }
 function showActivity(reply) {
   $('trace').replaceChildren(); $('sources').replaceChildren(); $('tokens').replaceChildren();
   add($('trace'), 'p', 'Route: ' + reply.route);
+  if (reply.search_status) add($('trace'), 'p', 'Web search unavailable');
   if (reply.guardrails) add($('trace'), 'p', 'Safety: ' + reply.guardrails);
   if (reply.memory_status) add($('trace'), 'p', 'Memory: ' + reply.memory_status);
   if (reply.policy_mode) add($('trace'), 'p', 'Policy retrieval: ' + reply.policy_mode);
@@ -85,9 +101,10 @@ function showActivity(reply) {
   }
 }
 function showReply(reply) {
+  $('welcome').hidden = true;
   if (reply.decision_audit) {
     const audit = reply.decision_audit;
-    add($('messages'), 'div', 'Decision audit · Route: ' + audit.route + ' · Sources: ' + audit.source_count + (audit.confidence >= 0 ? ' · Model confidence: ' + audit.confidence.toFixed(2) : ''), 'message');
+    add($('messages'), 'div', 'Decision audit · Route: ' + audit.route + ' · Sources: ' + audit.source_count + (audit.confidence >= 0 ? ' · Model confidence: ' + audit.confidence.toFixed(2) : ''), 'message audit');
   }
   add($('messages'), 'div', reply.answer || 'No answer returned.', 'message');
   showActivity(reply);
@@ -95,7 +112,8 @@ function showReply(reply) {
 }
 function showPending(reply) {
   pending = reply;
-  const content = add($('messages'), 'div', reply.approval.notice + '\n' + reply.approval.operation, 'message');
+  $('welcome').hidden = true;
+  const content = add($('messages'), 'div', reply.approval.notice + '\n' + reply.approval.operation, 'message approval');
   const actions = add(content, 'div', '', 'approval-actions');
   for (const decision of (reply.approval.kind === "uncertain" ? [false] : [true, false])) {
     const button = add(actions, 'button', decision ? 'Approve' : (reply.approval.kind === 'uncertain' ? 'Close review' : 'Reject'), decision ? '' : 'secondary');
@@ -129,6 +147,7 @@ async function loadSession() {
   pending = null;
   authenticated = true;
   $('messages').replaceChildren();
+  $('welcome').hidden = Boolean(session.history?.length || session.pending);
   $('auth-panel').hidden = true;
   $('workspace').hidden = false;
   $('account').textContent = session.username;
@@ -151,8 +170,37 @@ async function authenticate(endpoint) {
   } catch (err) { $('auth-error').textContent = err.message; }
   finally { setBusy(false); }
 }
-$('auth-form').addEventListener('submit', e => { e.preventDefault(); authenticate('/api/login'); });
-$('register').addEventListener('click', () => authenticate('/api/register'));
+function setAuthMode(mode) {
+  if (busy || (mode === 'register' && !registrationEnabled)) return;
+  authMode = mode;
+  const isRegister = mode === 'register';
+  $('login-tab').classList.toggle('selected', !isRegister);
+  $('register-tab').classList.toggle('selected', isRegister);
+  $('login-tab').setAttribute('aria-pressed', String(!isRegister));
+  $('register-tab').setAttribute('aria-pressed', String(isRegister));
+  $('auth-title').textContent = isRegister ? 'Create your account' : 'Welcome back';
+  $('auth-subtitle').textContent = isRegister ? 'Start your own travel workspace.' : 'Sign in to your travel workspace.';
+  $('login').textContent = isRegister ? 'Create account →' : 'Sign in →';
+  $('password').autocomplete = isRegister ? 'new-password' : 'current-password';
+  $('auth-error').textContent = '';
+}
+$('auth-form').addEventListener('submit', e => { e.preventDefault(); authenticate('/api/' + authMode); });
+$('login-tab').addEventListener('click', () => setAuthMode('login'));
+$('register-tab').addEventListener('click', () => setAuthMode('register'));
+$('toggle-password').addEventListener('click', () => {
+  const show = $('password').type === 'password';
+  $('password').type = show ? 'text' : 'password';
+  $('toggle-password').textContent = show ? 'Hide' : 'Show';
+  $('toggle-password').setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+});
+for (const button of document.querySelectorAll('.prompt')) {
+  button.addEventListener('click', () => {
+    if (!busy && !pending) {
+      $('question').value = button.dataset.question;
+      $('question').focus();
+    }
+  });
+}
 $('logout').addEventListener('click', async () => {
   if (busy) return;
   setBusy(true);
@@ -164,9 +212,9 @@ $('chat').addEventListener('submit', async e => {
   e.preventDefault();
   const q = $('question').value.trim();
   if (!authenticated || busy || pending || !q) return;
-  setBusy(true); $('question').value = '';
+  setBusy(true); $('question').value = ''; $('welcome').hidden = true;
   add($('messages'), 'div', q, 'message user');
-  const waiting = add($('messages'), 'div', 'Agents are working…', 'message');
+  const waiting = add($('messages'), 'div', 'Agents are working…', 'message waiting');
   scrollChat();
   try {
     const reply = await request('/api/chat', {question: q, compare: $('compare').checked});
@@ -179,10 +227,28 @@ $('chat').addEventListener('submit', async e => {
       try { await loadSession(); } catch (refreshError) {
         add($('messages'), 'div', refreshError.message, 'error');
       }
-    } else add($('messages'), 'div', err.message, 'error');
+    } else {
+      $('question').value = q;
+      add($('messages'), 'div', err.message + ' Your draft has been restored.', 'error');
+    }
   } finally { setBusy(false); scrollChat(); }
 });
-loadSession().catch(err => {
-  clearWorkspace();
-  if (err.status !== 401) $('auth-error').textContent = err.message;
-}).finally(() => setBusy(false));
+async function initialize() {
+  setBusy(true);
+  try {
+    const health = await request('/health');
+    capability = health.capabilities || {};
+    registrationEnabled = health.registration_enabled !== false;
+    $('status').classList.add('online');
+    $('status').lastChild.textContent = health.mode === 'live' ? ' Live AI configured' : ' Demo online';
+    await loadSession();
+  } catch (err) {
+    clearWorkspace();
+    if (err.status !== 401) {
+      $('auth-error').textContent = err.message;
+      $('status').classList.add('offline');
+      $('status').lastChild.textContent = ' Service check failed';
+    }
+  } finally { setBusy(false); }
+}
+initialize();
