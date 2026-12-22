@@ -1,21 +1,11 @@
+# Modified for TripDesk AI: authentication, persistence, testing and workflow updates (2026).
+"""Shared LangGraph orchestration and durable checkpoint handling."""
+from contextlib import contextmanager
 from typing import TypedDict
+import sqlite3
 
-from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import StateGraph, START, END
-from app.agents import supervisor
-from app.agents import approval
-from app.agents import support
-from app.agents import booking
-from app.agents import research
-from app.agents import response
-
-
-import asyncio
-import logging
-import secrets
-from functools import lru_cache
-pending = {}
-from app.services.safety import allowed
+from langgraph.types import interrupt
 
 
 class State(TypedDict, total=False):
@@ -31,54 +21,81 @@ class State(TypedDict, total=False):
     comparison: dict
     compare: bool
     memory: str
-    operation: str
+    policy_sources: list
+    policy_mode: str
 
 
+APPROVED = "Your request has been approved. No external booking changes have been made."
+DECLINED = "Your request was declined. No changes have been made."
 
 
-def build_graph():
-    g = StateGraph(State)
-    for name, func in [('supervisor', supervisor), ('support', support), ('booking', booking), ('research', research), ('response', response), ('approval', approval)]:
-        g.add_node(name, func)
-    g.add_edge(START, 'supervisor')
-    g.add_conditional_edges('supervisor', lambda s: s['route'], {x:x for x in ['support','booking','research','approval']})
-    for name in ['support','booking','research']:
-        g.add_edge(name, 'response')
-    g.add_edge('response', END)
-    g.add_edge('approval', END)
-    return g.compile(checkpointer=InMemorySaver())
+def approval(state):
+    decision = interrupt({"operation": state["question"], "notice": "Please review and approve this request."})
+    return {"answer": APPROVED if decision is True else DECLINED}
 
 
+@contextmanager
+def checkpoint_store(settings):
+    if settings.checkpoint_dsn:
+        from langgraph.checkpoint.postgres import PostgresSaver
+        from psycopg_pool import ConnectionPool
+        from psycopg.rows import dict_row
+        with ConnectionPool(settings.checkpoint_dsn, min_size=1, max_size=5,
+                            kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row}) as pool:
+            pool.wait(timeout=15)
+            saver = PostgresSaver(pool)
+            saver.setup()
+            yield saver
+    else:
+        from langgraph.checkpoint.sqlite import SqliteSaver
+        connection = sqlite3.connect(settings.data_dir / "checkpoints.db", check_same_thread=False)
+        try:
+            saver = SqliteSaver(connection)
+            saver.setup()
+            yield saver
+        finally:
+            connection.close()
 
-@lru_cache(maxsize=1)
-def workflow():
-    return build_graph()
 
-async def finish(result, sid, question):
-    if result.get('__interrupt__'):
-        token = secrets.token_urlsafe(24)
-        pending[sid] = (token, question)
-        return {'approval_id':token,'approval':result['__interrupt__'][0].value,'route':'approval'}
-    answer = result.get('answer','')
-    messages = [{'role':'user','content':question},{'role':'assistant','content':answer}]
-    # Check both displayed answers; fail closed if a guardrail fails.
-    # Approval node returns fixed, reviewed messages, not generated content.
-    trusted_approval = result.get('route') == 'approval' and answer in {
-        'Your request has been approved. No external booking changes have been made.',
-        'Your request was declined. No changes have been made.',
-    }
-    if not trusted_approval and not await allowed(messages):
-        return {'answer':'Response blocked by safety policy.', 'route':'guardrails'}
-    if result.get('comparison') and not await allowed([messages[0], {'role':'assistant','content':result['comparison']['full_answer']}]):
-        result.pop('comparison',None)
-    result.pop('memory',None)
-    result['guardrails'] = 'input passed; fixed approval response' if trusted_approval else 'passed'
-    try:
-        from app.services.memory import remember
-        await asyncio.to_thread(remember,sid,question,answer)
-        result['memory_status']='saved'
-    except Exception:
-        logging.exception('Memory write failed')
-        result['memory_status']='unavailable'
-    return result
+def build_graph(settings, checkpointer):
+    if settings.mode == "demo":
+        from app import demo as nodes
+    else:
+        from app import agents as nodes
 
+    graph = StateGraph(State)
+    for name in ("supervisor", "support", "booking", "research", "response"):
+        if name == "booking" and settings.mode == "live":
+            def booking_node(state):
+                return nodes.booking(state, semantic=settings.semantic_policy_search)
+            graph.add_node(name, booking_node)
+        else:
+            graph.add_node(name, getattr(nodes, name))
+    graph.add_node("approval", approval)
+    graph.add_edge(START, "supervisor")
+    graph.add_conditional_edges("supervisor", lambda s: s["route"],
+                                {r: r for r in ("support", "booking", "research", "approval")})
+    for name in ("support", "booking", "research"):
+        graph.add_edge(name, "response")
+    graph.add_edge("response", END)
+    graph.add_edge("approval", END)
+    return graph.compile(checkpointer=checkpointer)
+
+
+def thread_config(user_id):
+    return {"configurable": {"thread_id": user_id}}
+
+
+def pending_approval(workflow, user_id):
+    snapshot = workflow.get_state(thread_config(user_id))
+    for task in snapshot.tasks:
+        for pending in task.interrupts:
+            if isinstance(pending.value, dict):
+                return {"route": "approval", "approval_id": pending.id, "approval": pending.value}
+    return None
+
+
+def fresh_state(question, compare=False, memory=""):
+    return {"question": question, "compare": compare, "memory": memory, "results": [],
+            "context": "", "query": "", "error": "", "comparison": {}, "usage": {},
+            "answer": "", "route": "", "reason": "", "policy_sources": [], "policy_mode": ""}
