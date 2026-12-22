@@ -47,3 +47,8 @@ def test_evaluation_metric_accounting():
 
 def test_demo_policy_docs_are_marked_sample():
     assert all("(sample)" in d["title"] for d in documents())
+
+
+def test_fresh_state_clears_previous_confidence():
+    from app.graph import fresh_state
+    assert fresh_state("hello")["confidence"] == -1

@@ -131,6 +131,9 @@ async def complete(settings, store, user_id, result, elapsed):
             "usage": result.get("usage") or {},
             "elapsed_ms": elapsed,
             "guardrails": "demo filter" if settings.mode == "demo" else "passed",
+            "decision_audit": {"route": result.get("route"), "confidence": result.get("confidence", -1),
+                               "review_required": result.get("route") == "approval",
+                               "source_count": len(sources(result))},
         }
         comparison = result.get("comparison") or {}
         if comparison.get("full_answer"):
@@ -248,7 +251,9 @@ def create_app(settings: Settings | None = None):
                 result = await asyncio.to_thread(state.workflow.invoke, fresh_state(question, body.compare, memory), thread_config(uid))
                 pending = await asyncio.to_thread(pending_approval, state.workflow, uid)
                 if pending:
-                    return {**pending, "mode": state.settings.mode}
+                    return {**pending, "mode": state.settings.mode,
+                            "decision_audit": {"route": "approval", "confidence": result.get("confidence", -1),
+                                               "review_required": True, "source_count": 0}}
                 return await complete(state.settings, state.store, uid, result, round((time.perf_counter()-started)*1000))
             except Exception as exc:
                 logger.error("Chat failed (%s)", type(exc).__name__)

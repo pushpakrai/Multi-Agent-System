@@ -85,6 +85,10 @@ function showActivity(reply) {
   }
 }
 function showReply(reply) {
+  if (reply.decision_audit) {
+    const audit = reply.decision_audit;
+    add($('messages'), 'div', 'Decision audit · Route: ' + audit.route + ' · Sources: ' + audit.source_count + (audit.confidence >= 0 ? ' · Model confidence: ' + audit.confidence.toFixed(2) : ''), 'message');
+  }
   add($('messages'), 'div', reply.answer || 'No answer returned.', 'message');
   showActivity(reply);
   scrollChat();

@@ -157,3 +157,11 @@ The default image installs the offline dependencies. For live mode, configure cr
 Based on the [Apache-2.0 licensed Travel Support Agent project](https://github.com/entbappy/Travel-Tourism-Customer-Support-Multi-Agent-System). This edition adds authentication, persistent state, offline execution, sample-policy retrieval, tests and container/CI configuration.
 
 See [LICENSE](LICENSE).
+
+## Decision audit and review
+
+Responses include a compact decision audit with the selected route, source count and, when available, the live supervisor's self-reported confidence. The audit is saved with completed conversation history and displayed in the chat. It excludes raw prompts and model reasoning from the audit object.
+
+Live routing below 0.65 confidence pauses for human review. This threshold is a heuristic and model confidence is not calibrated. Approval remains a simulation and never changes a booking. Offline routing does not produce confidence scores. Pending reviews can be rejected safely.
+
+Security testing should include indirect prompt injection and malicious retrieved content. See the [OWASP guidance](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html). These controls do not guarantee resistance to injection.

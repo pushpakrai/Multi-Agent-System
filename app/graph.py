@@ -12,6 +12,7 @@ class State(TypedDict, total=False):
     question: str
     route: str
     reason: str
+    confidence: float
     query: str
     results: list
     context: str
@@ -98,4 +99,4 @@ def pending_approval(workflow, user_id):
 def fresh_state(question, compare=False, memory=""):
     return {"question": question, "compare": compare, "memory": memory, "results": [],
             "context": "", "query": "", "error": "", "comparison": {}, "usage": {},
-            "answer": "", "route": "", "reason": "", "policy_sources": [], "policy_mode": ""}
+            "answer": "", "route": "", "reason": "", "confidence": -1.0, "policy_sources": [], "policy_mode": ""}
