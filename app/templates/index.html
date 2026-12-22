@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#142b39">
   <title>TripDesk AI — Travel workspace</title>
-  <link rel="stylesheet" href="/static/style.css?v=3">
-  <script src="/static/app.js?v=3" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=4">
+  <script src="/static/app.js?v=4" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -43,6 +43,12 @@
           <button type="submit" id="login" class="primary wide">Sign in <span aria-hidden="true">→</span></button>
         </form>
         <p id="auth-error" role="alert" class="error"></p>
+        <button type="button" id="retry-service" class="secondary" hidden>Retry connection</button>
+        <div class="guest-option">
+          <div class="guest-divider"><span>or explore without an account</span></div>
+          <button type="button" id="guest-preview" class="secondary wide">Try guest preview <span aria-hidden="true">↗</span></button>
+          <p class="muted">Sample agent workflows · No saved chat history</p>
+        </div>
         <p class="muted auth-note">Use a unique TripDesk password. Email identifiers are not verified. Accounts and chats can reset on free hosting.</p>
       </div>
     </section>

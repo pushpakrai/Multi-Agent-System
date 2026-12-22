@@ -3,6 +3,7 @@ const $ = id => document.getElementById(id);
 let busy = false;
 let pending = null;
 let authenticated = false;
+let guest = false;
 let authMode = "login";
 let capability = {};
 let registrationEnabled = true;
@@ -17,7 +18,7 @@ function add(parent, tag, value, cls) {
 function scrollChat() { $('messages').scrollTop = $('messages').scrollHeight; }
 function setBusy(value) {
   busy = value;
-  for (const id of ['login', 'login-tab', 'register-tab', 'logout']) $(id).disabled = value;
+  for (const id of ['login', 'login-tab', 'register-tab', 'logout', 'guest-preview', 'retry-service']) $(id).disabled = value;
   $('register-tab').disabled = value || !registrationEnabled;
   $('send').disabled = value || Boolean(pending);
   $('question').disabled = value || Boolean(pending);
@@ -31,10 +32,15 @@ async function request(path, body) {
   let res, json;
   try {
     res = await fetch(path, {...options, credentials: 'same-origin', cache: 'no-store', signal: controller.signal});
-    try { json = await res.json(); } catch (_) { json = {}; }
+    try { json = await res.json(); } catch (_) { json = null; }
   } catch (_) {
     throw new Error('Could not reach TripDesk. The free server may be waking up. Please retry.');
   } finally { clearTimeout(timer); }
+  if (!json || typeof json !== 'object' || Array.isArray(json)) {
+    const err = new Error('The server is waking up or returned an unexpected response. Please retry.');
+    err.status = res.ok ? 503 : res.status;
+    throw err;
+  }
   if (!res.ok) {
     const err = new Error(typeof json.detail === 'string' ? json.detail : (res.status >= 500 ? 'Service temporarily unavailable. Please try again.' : 'Please check your input.'));
     err.status = res.status;
@@ -45,6 +51,9 @@ async function request(path, body) {
 function clearWorkspace() {
   pending = null;
   authenticated = false;
+  guest = false;
+  $('question').maxLength = 4000;
+  $('logout').textContent = 'Sign out ↗';
   $('messages').replaceChildren();
   $('trace').textContent = 'Choose a question to inspect the workflow.';
   $('sources').replaceChildren();
@@ -122,14 +131,17 @@ function showPending(reply) {
       setBusy(true);
       for (const b of actions.children) b.disabled = true;
       try {
-        const result = await request('/api/approve', {approval_id: reply.approval_id, approved: decision});
+        const result = guest
+          ? await request('/api/preview', {question: reply.approval.operation, approved: decision})
+          : await request('/api/approve', {approval_id: reply.approval_id, approved: decision});
         pending = null;
         actions.remove(); showReply(result);
       } catch (err) {
-        if (err.status === 401) clearWorkspace();
-        else if (err.status === 409) {
+        if (err.status === 401 && !guest) clearWorkspace();
+        else if (err.status === 409 && !guest) {
           try { await loadSession(); } catch (refreshError) {
             add($('messages'), 'div', refreshError.message, 'error');
+            for (const b of actions.children) b.disabled = false;
           }
         } else {
           add($('messages'), 'div', err.message, 'error');
@@ -146,6 +158,9 @@ async function loadSession() {
   const session = await request('/api/session');
   pending = null;
   authenticated = true;
+  guest = false;
+  $('question').maxLength = 4000;
+  $('logout').textContent = 'Sign out ↗';
   $('messages').replaceChildren();
   $('welcome').hidden = Boolean(session.history?.length || session.pending);
   $('auth-panel').hidden = true;
@@ -159,6 +174,20 @@ async function loadSession() {
   }
   if (session.pending) showPending(session.pending);
   scrollChat();
+}
+function startPreview() {
+  if (busy) return;
+  clearWorkspace();
+  guest = true;
+  $('auth-panel').hidden = true;
+  $('workspace').hidden = false;
+  $('user-label').textContent = 'Guest preview · No account or saved history';
+  $('account').textContent = 'Guest preview';
+  $('logout').textContent = 'Exit preview';
+  $('question').maxLength = 1000;
+  displayMode('demo');
+  setBusy(false);
+  $('question').focus();
 }
 async function authenticate(endpoint) {
   if (busy || !$('auth-form').reportValidity()) return;
@@ -184,6 +213,8 @@ function setAuthMode(mode) {
   $('password').autocomplete = isRegister ? 'new-password' : 'current-password';
   $('auth-error').textContent = '';
 }
+$('guest-preview').addEventListener('click', startPreview);
+$('retry-service').addEventListener('click', initialize);
 $('auth-form').addEventListener('submit', e => { e.preventDefault(); authenticate('/api/' + authMode); });
 $('login-tab').addEventListener('click', () => setAuthMode('login'));
 $('register-tab').addEventListener('click', () => setAuthMode('register'));
@@ -203,6 +234,7 @@ for (const button of document.querySelectorAll('.prompt')) {
 }
 $('logout').addEventListener('click', async () => {
   if (busy) return;
+  if (guest) { clearWorkspace(); setBusy(false); return; }
   setBusy(true);
   try { await request('/api/logout', {}); clearWorkspace(); }
   catch (err) { if (err.status === 401) clearWorkspace(); else add($('messages'), 'p', err.message, 'error'); }
@@ -211,19 +243,21 @@ $('logout').addEventListener('click', async () => {
 $('chat').addEventListener('submit', async e => {
   e.preventDefault();
   const q = $('question').value.trim();
-  if (!authenticated || busy || pending || !q) return;
+  if ((!authenticated && !guest) || busy || pending || !q) return;
   setBusy(true); $('question').value = ''; $('welcome').hidden = true;
   add($('messages'), 'div', q, 'message user');
   const waiting = add($('messages'), 'div', 'Agents are working…', 'message waiting');
   scrollChat();
   try {
-    const reply = await request('/api/chat', {question: q, compare: $('compare').checked});
+    const reply = guest
+      ? await request('/api/preview', {question: q})
+      : await request('/api/chat', {question: q, compare: $('compare').checked});
     waiting.remove();
     if (reply.approval) showPending(reply); else showReply(reply);
   } catch (err) {
     waiting.remove();
-    if (err.status === 401) clearWorkspace();
-    else if (err.status === 409) {
+    if (err.status === 401 && !guest) clearWorkspace();
+    else if (err.status === 409 && !guest) {
       try { await loadSession(); } catch (refreshError) {
         add($('messages'), 'div', refreshError.message, 'error');
       }
@@ -235,18 +269,22 @@ $('chat').addEventListener('submit', async e => {
 });
 async function initialize() {
   setBusy(true);
+  $('retry-service').hidden = true;
+  $('status').classList.remove('online', 'offline');
   try {
     const health = await request('/health');
     capability = health.capabilities || {};
     registrationEnabled = health.registration_enabled !== false;
     $('status').classList.add('online');
-    $('status').lastChild.textContent = health.mode === 'live' ? ' Live AI configured' : ' Demo online';
+    $('status').lastChild.textContent = health.mode === 'live' ? (capability.model_configured ? ' Live AI configured' : ' AI key missing') : ' Demo online';
     await loadSession();
   } catch (err) {
     clearWorkspace();
     if (err.status !== 401) {
       $('auth-error').textContent = err.message;
+      $('status').classList.remove('online');
       $('status').classList.add('offline');
+      $('retry-service').hidden = false;
       $('status').lastChild.textContent = ' Service check failed';
     }
   } finally { setBusy(false); }

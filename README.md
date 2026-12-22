@@ -6,10 +6,13 @@ An authenticated travel support application with LangGraph orchestration, source
 
 > TripDesk is a demonstration application. Approval never changes a real reservation or makes a payment. Use fictional travel information.
 
+**[Open the deployed demo](https://tripdesk-ai-pushpak.onrender.com/)** — select **Try guest preview** to explore all four routes without registration. The free instance may take a minute to start.
+
 ## ✨ Features
 
 | Capability | Implementation |
 | --- | --- |
+| 🎟️ Guest preview | No account, no retained conversation or paid API calls; isolated deterministic graph and simulated approvals |
 | 🤖 Agent routing | Four paths for support, booking guidance, research, and approval |
 | 🔐 Authentication | Password hashing with scrypt, signed JWT cookies, expiration and server-side revocation |
 | 💾 Persistence | SQLite accounts, session records and chat history. LangGraph checkpoints use SQLite by default or configured PostgreSQL |
@@ -49,7 +52,7 @@ python -m pip install -r requirements-core.txt
 python -m uvicorn app.main:app --reload
 ```
 
-Open [TripDesk](http://127.0.0.1:8000). Create an account with a username or email-style identifier and a unique password of at least 12 characters. Email identifiers are not verified and do not provide Google sign-in or password recovery. Ask one of the sample questions. If a request pauses for approval, refresh the page or restart the server and sign in again to resume it.
+Open [TripDesk](http://127.0.0.1:8000). Try the guest preview for cost-free, stateless exploration of all four demo routes. Guest input is limited to 1,000 characters and rate limited, and guest decisions are simulations rerun against the original question (not persisted approval tokens). Create an account with a username or email-style identifier and a unique password of at least 12 characters. Email identifiers are not verified and do not provide Google sign-in or password recovery. Ask one of the sample questions. If a request pauses for approval, refresh the page or restart the server and sign in again to resume it.
 
 The [interactive API documentation](http://127.0.0.1:8000/docs) is available locally. By default, the service binds to loopback.
 
@@ -101,6 +104,8 @@ flowchart TD
 ```
 
 Graph state is checkpointed with a thread identifier derived from the account. A pending decision is read directly from the persisted graph. A second account cannot resume that decision. Completed approval identifiers cannot be reused.
+
+`POST /api/preview` accepts `{"question": "Cancel my hotel reservation."}`; submit the same question with `"approved": false` or `true` to demonstrate the decision. It always runs the demo graph even when live AI is configured.
 
 The public API returns the answer, route, source metadata, retrieval mode and available usage. Raw search excerpts and private recalled memory remain server-side.
 
