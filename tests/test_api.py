@@ -205,3 +205,56 @@ def test_home_head_probe_and_page(client):
     assert probe.status_code == 200
     assert probe.content == b""
     assert client.get("/").status_code == 200
+
+
+def test_no_password_echo_and_capabilities(client):
+    bad = client.post("/api/register", json={"username": "valid", "password": "short123"})
+    assert bad.status_code == 422
+    assert "short123" not in bad.text
+    assert client.get("/health").json()["capabilities"]["model_configured"] is False
+    assert "frame-ancestors 'none'" in client.get("/").headers["Content-Security-Policy"]
+
+
+def test_live_without_key_reports_unconfigured(settings, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    with TestClient(create_app(replace(settings, mode="live"))) as c:
+        register(c)
+        assert chat(c, "What is a layover?").status_code == 503
+
+
+def test_live_model_workflow_with_mock_provider(settings, monkeypatch):
+    from types import SimpleNamespace
+    from app import agents
+    from app.services import moderation
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only-placeholder")
+    monkeypatch.delenv("ATEVE_API_KEY", raising=False)
+    monkeypatch.delenv("PINECONE_API_KEY", raising=False)
+
+    class FakeModel:
+        def with_structured_output(self, schema):
+            return SimpleNamespace(invoke=lambda messages: schema(route="support", reason="general", confidence=0.9))
+        def invoke(self, messages):
+            return SimpleNamespace(text="A layover is a stop between flights.", usage_metadata={"input_tokens": 40})
+
+    async def allows(messages):
+        return True
+
+    monkeypatch.setattr(agents, "get_llm", lambda: FakeModel())
+    monkeypatch.setattr(moderation, "allowed", allows)
+    with TestClient(create_app(replace(settings, mode="live", live_daily_limit=1))) as c:
+        register(c)
+        r = chat(c, "What is a layover?")
+        assert r.status_code == 200, r.text
+        assert r.json()["answer"] == "A layover is a stop between flights."
+        assert r.json()["guardrails"] == "Moderation passed"
+        register(c, "otheruser")
+        assert chat(c, "What is a layover?").status_code == 429
+
+
+def test_live_research_without_search_key(monkeypatch):
+    from app import agents
+    monkeypatch.delenv("ATEVE_API_KEY", raising=False)
+    research = agents.research({"question": "Current travel rules?"})
+    assert research["error"] and not research["results"]
+    assert "could not be verified" in agents.response({"route": "research", **research})["answer"]

@@ -17,7 +17,7 @@ An authenticated travel support application with LangGraph orchestration, source
 | 📚 Policy retrieval | BM25 over fictional sample guidance; optional OpenAI embeddings and Reciprocal Rank Fusion |
 | 🔎 Live research | Ateve web evidence, numbered citation checks and optional Highlights/full-text token comparison |
 | 🧠 Memory | Local conversation history and optional Pinecone semantic recall in live mode |
-| 🛡️ Safety | NeMo input/output checks in live mode, origin and JSON checks for mutations, per-account request limits |
+| 🛡️ Safety | OpenAI moderation by default (optional NeMo) in live mode, origin and JSON checks for mutations, per-account request limits |
 | 🧪 Quality checks | Offline integration tests, a 20-prompt routing evaluation and GitHub Actions |
 | 🐳 Deployment | Dockerfile and Docker Compose for a single-worker local deployment |
 
@@ -32,7 +32,7 @@ An authenticated travel support application with LangGraph orchestration, source
 
 ## 🚀 Start in offline demo mode
 
-The default mode uses deterministic routing rules and sample responses. No external model, search, or vector database credentials are required. It exercises the same graph structure and real checkpointing used by live mode. The demo safety filter is intentionally limited and is not a substitute for NeMo Guardrails.
+Without an OpenAI key, automatic mode uses deterministic routing rules and sample responses. Set TRIPDESK_MODE=demo to force this mode. No external model, search, or vector database credentials are required. It exercises the same graph structure and real checkpointing used by live mode. The demo safety filter is intentionally limited and is not a substitute for NeMo Guardrails.
 
 Clone and install with Python 3.12.
 
@@ -61,7 +61,17 @@ Install the external service integrations.
 python -m pip install -r requirements.txt
 ```
 
-Copy [`.env.example`](.env.example) to `.env` and set `TRIPDESK_MODE=live`. Configure `OPENAI_API_KEY`, `ATEVE_API_KEY` and optionally `PINECONE_API_KEY`. API calls may incur charges. The OpenAI model defaults to `gpt-4o-mini`; NeMo's model is configured in [guardrails/config.yml](guardrails/config.yml).
+Copy [`.env.example`](.env.example) to `.env` and set `TRIPDESK_MODE=live`. Configure `OPENAI_API_KEY` for actual LLM routing and answers. Ateve search and Pinecone memory are optional and only used when configured. API calls may incur charges. The OpenAI model defaults to `gpt-4o-mini`. The lightweight default safety backend uses OpenAI moderation plus a local payment-number filter; for NeMo install the full requirements and set `TRIPDESK_SAFETY_BACKEND=nemo`. NeMo's model is configured in [guardrails/config.yml](guardrails/config.yml).
+
+### 🌐 Deploy on Render
+The default Docker image includes the OpenAI/LangChain client. Set these environment variables privately in the Render service, never in Git or browser JavaScript:
+
+- `TRIPDESK_MODE=auto` (uses live AI when a key is set), or `live` to require a key.
+- `OPENAI_API_KEY` (your own funded API key).
+- `TRIPDESK_PUBLIC_ORIGIN` (exact HTTPS service URL), `TRIPDESK_SECURE_COOKIES=true`, and a strong `TRIPDESK_JWT_SECRET`.
+- `TRIPDESK_LIVE_DAILY_LIMIT=30` (global chat-request quota, **not** a hard dollar cap; free-instance restarts reset the local counter).
+
+`GET /health` reports configured capabilities without exposing keys; it does not verify provider credentials. Web research returns an explicit unavailable message if Ateve is missing. Render free instances can sleep/reset local accounts, history, checkpoints and limits. Keep external-provider budgets and usage alerts configured separately. For durable storage, use a persistent volume and avoid multiple application workers.
 
 An existing Pinecone index must be dense, cosine and 1,536-dimensional. The app attempts to initialize it when semantic memory is used. If semantic memory is unavailable, local account history remains available. Live safety checks fail closed on service errors.
 
@@ -140,7 +150,7 @@ Copy `.env.example` to `.env`, then run:
 docker compose up --build
 ```
 
-The default image installs the offline dependencies. For live mode, configure credentials, set `TRIPDESK_MODE=live`, and build with `INSTALL_LIVE=true`. The Compose volume retains local account data and checkpoints. An external PostgreSQL DSN must be reachable from the container.
+The default image includes the lightweight live OpenAI client. To use optional NeMo or Pinecone, build with `INSTALL_LIVE=true` and set the relevant configuration. The Compose volume retains local account data and checkpoints. An external PostgreSQL DSN must be reachable from the container.
 
 ## 🔐 Deployment considerations
 

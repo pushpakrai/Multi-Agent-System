@@ -36,7 +36,16 @@ def booking(state):
 
 
 def support(state):
-    return {"context": "Prepare documents, pack essentials and check provider guidance before departure."}
+    q = state["question"].lower()
+    if "beach" in q or "pack" in q:
+        answer = "Pack a reusable water bottle, sunscreen, comfortable footwear, light layers, swimwear, a hat and a waterproof pouch. Keep travel documents and essential medication in your carry-on."
+    elif "layover" in q:
+        answer = "A layover is the time between connecting flights. Check whether both flights share one booking, confirm whether your bags transfer, and allow time for security or immigration if required."
+    elif "long flight" in q:
+        answer = "For comfort on a long flight, wear layers, keep water accessible, bring earplugs and move regularly when it is safe to do so."
+    else:
+        answer = "This offline preview has limited sample guidance. Try a packing question, a layover question or the booking guidance route. For other questions, check your provider directly."
+    return {"context": answer}
 
 
 def response(state):

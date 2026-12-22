@@ -7,4 +7,4 @@ from app.settings import ROOT
 @lru_cache(maxsize=1)
 def get_llm():
     from langchain_openai import ChatOpenAI
-    return ChatOpenAI(model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"), temperature=0, timeout=60, max_retries=1)
+    return ChatOpenAI(model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"), temperature=0, timeout=25, max_retries=0, max_tokens=800)

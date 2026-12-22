@@ -4,16 +4,19 @@ import asyncio
 from contextlib import asynccontextmanager
 import hmac
 import logging
+import os
 import re
 import time
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from langgraph.types import Command
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, Field, StrictBool, field_validator
 
 from app.auth import COOKIE, DUMMY_HASH, authenticate, hash_password, issue, verify_password
 from app.graph import APPROVED, DECLINED, build_graph, checkpoint_store, fresh_state, pending_approval, thread_config
@@ -26,6 +29,11 @@ logger = logging.getLogger(__name__)
 class Credentials(BaseModel):
     username: str = Field(min_length=3, max_length=120, pattern=r"^[a-zA-Z0-9_.+\-]+(@[a-zA-Z0-9.\-]+)?$")
     password: str = Field(min_length=12, max_length=128)
+
+    @field_validator("username", mode="before")
+    @classmethod
+    def normalize_username(cls, value):
+        return value.strip().lower() if isinstance(value, str) else value
 
 
 class ChatRequest(BaseModel):
@@ -65,15 +73,17 @@ def set_session(response, settings, token):
 async def safety(settings, messages):
     if settings.mode == "demo":
         from app.demo import allowed
-    else:
+    elif settings.safety_backend == "nemo":
         from app.services.safety import allowed
+    else:
+        from app.services.moderation import allowed
     return await allowed(messages)
 
 
 async def recall_memory(settings, store, user_id, question):
     history = await asyncio.to_thread(store.history, user_id, 4)
     local = "\n".join(f"User: {r['question']}\nAssistant: {r['reply'].get('answer', '')}" for r in history)
-    if settings.mode == "live":
+    if settings.mode == "live" and os.getenv("PINECONE_API_KEY", "").strip():
         try:
             from app.services.memory import recall
             remote = await asyncio.to_thread(recall, user_id, question)
@@ -115,7 +125,7 @@ def checked_citations(answer, result):
 async def complete(settings, store, user_id, result, elapsed):
     question = result["question"]
     answer = checked_citations(str(result.get("answer") or ""), result)
-    trusted = result.get("route") == "approval" and answer in {APPROVED, DECLINED}
+    trusted = result.get("route") == "approval" and answer in {APPROVED, DECLINED, "Review closed. Please clarify your request or contact the provider."}
     messages = [{"role": "user", "content": question}, {"role": "assistant", "content": answer}]
     if not trusted and not await safety(settings, messages):
         reply = {"answer": "Response blocked by safety policy.", "route": "guardrails",
@@ -131,7 +141,7 @@ async def complete(settings, store, user_id, result, elapsed):
             "policy_mode": result.get("policy_mode") or "",
             "usage": result.get("usage") or {},
             "elapsed_ms": elapsed,
-            "guardrails": "demo filter" if settings.mode == "demo" else "passed",
+            "guardrails": "demo filter" if settings.mode == "demo" else ("NeMo passed" if settings.safety_backend == "nemo" else "Moderation passed"),
             "decision_audit": {"route": result.get("route"), "confidence": result.get("confidence", -1),
                                "review_required": result.get("route") == "approval",
                                "review_kind": result.get("review_kind") or ("action" if result.get("route") == "approval" else None),
@@ -146,7 +156,7 @@ async def complete(settings, store, user_id, result, elapsed):
         if result.get("error"):
             reply["search_status"] = "unavailable"
     reply["memory_status"] = "local"
-    if settings.mode == "live" and reply["route"] != "guardrails":
+    if settings.mode == "live" and reply["route"] != "guardrails" and os.getenv("PINECONE_API_KEY", "").strip():
         try:
             from app.services.memory import remember
             await asyncio.to_thread(remember, user_id, question, answer)
@@ -175,13 +185,31 @@ def create_app(settings: Settings | None = None):
     api.mount("/static", StaticFiles(directory=ROOT / "app/static"), name="static")
     templates = Jinja2Templates(directory=ROOT / "app/templates")
 
+    @api.exception_handler(RequestValidationError)
+    async def invalid_input(request, exc):
+        # Never echo submitted credentials or private chat text in validation errors.
+        fields = {str(e["loc"][-1]) for e in exc.errors() if e.get("loc")}
+        if "password" in fields:
+            message = "Use a password between 12 and 128 characters."
+        elif "username" in fields:
+            message = "Use a username or email (3–120 characters, no spaces)."
+        else:
+            message = "Please check your input and try again."
+        return JSONResponse({"detail": message}, status_code=422)
+
     @api.middleware("http")
     async def privacy_headers(request, call_next):
+        size = request.headers.get("content-length")
+        if request.method == "POST" and size and size.isdecimal() and int(size) > 32768:
+            return JSONResponse({"detail": "Request is too large."}, status_code=413)
         response = await call_next(request)
-        if request.url.path.startswith("/api/") or request.url.path == "/":
+        if request.url.path.startswith(("/api/", "/static/")) or request.url.path == "/":
             response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
+        if request.url.path not in {"/docs", "/redoc"}:
+            response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         return response
 
     @api.head("/", include_in_schema=False)
@@ -190,11 +218,16 @@ def create_app(settings: Settings | None = None):
 
     @api.get("/")
     def home(request: Request):
-        return templates.TemplateResponse(request=request, name="index.html")
+        return templates.TemplateResponse(request=request, name="index.html", context={"mode": request.app.state.settings.mode})
 
     @api.get("/health")
     def health(request: Request):
-        return {"status": "ok", "mode": request.app.state.settings.mode}
+        cfg = request.app.state.settings
+        return {"status": "ok", "mode": cfg.mode,
+                "capabilities": {"model_configured": cfg.mode == "live" and bool(os.getenv("OPENAI_API_KEY", "").strip()),
+                                 "web_search_configured": cfg.mode == "live" and bool(os.getenv("ATEVE_API_KEY", "").strip()),
+                                 "semantic_memory_configured": cfg.mode == "live" and bool(os.getenv("PINECONE_API_KEY", "").strip())},
+                "registration_enabled": cfg.allow_registration}
 
     @api.post("/api/register", dependencies=[Depends(require_json_origin)], status_code=201)
     def register(body: Credentials, request: Request, response: Response):
@@ -248,6 +281,11 @@ def create_app(settings: Settings | None = None):
         async with state.locks[int(uid[:8], 16) % 64]:
             if await asyncio.to_thread(pending_approval, state.workflow, uid):
                 raise HTTPException(409, "Resolve the pending approval first.")
+            if state.settings.mode == "live":
+                if not os.getenv("OPENAI_API_KEY", "").strip():
+                    raise HTTPException(503, "Live AI is not configured. Contact the administrator.")
+                # Global quota limits paid traffic across newly created accounts, too.
+                await asyncio.to_thread(limited, state.store, "live-chat-global", state.settings.live_daily_limit, 86400)
             started = time.perf_counter()
             try:
                 question = body.question.strip()
@@ -263,7 +301,11 @@ def create_app(settings: Settings | None = None):
                 return await complete(state.settings, state.store, uid, result, round((time.perf_counter()-started)*1000))
             except Exception as exc:
                 logger.error("Chat failed (%s)", type(exc).__name__)
-                raise HTTPException(502, "Agent or safety service unavailable. Check server configuration.") from None
+                status = getattr(exc, "status_code", None)
+                detail = ("AI provider rejected its credentials. Contact the administrator." if status in (401, 403)
+                          else "AI provider quota or rate limit reached. Try again later." if status == 429
+                          else "AI or safety service temporarily unavailable. Your question can be retried.")
+                raise HTTPException(502, detail) from None
 
     @api.post("/api/approve", dependencies=[Depends(require_json_origin)])
     async def approve(body: ApprovalRequest, request: Request, auth=Depends(authenticate)):

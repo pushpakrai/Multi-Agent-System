@@ -1,5 +1,4 @@
 # Modified for TripDesk AI: authentication, persistence, testing and workflow updates (2026).
 -r requirements-core.txt
-langchain-openai>=1,<2
 nemoguardrails>=0.24.1,<0.26
 pinecone>=7,<9

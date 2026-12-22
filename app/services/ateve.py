@@ -11,13 +11,13 @@ def search(query, domains=None):
     payload = {'query': query, 'max_results': 5, 'content': {'highlights': True, 'text': {'max_characters': 5000}}}
     if domains:
         payload['include_domains'] = domains
-    response = requests.post(f'{base.rstrip("/")}/v1/search', json=payload, headers={'Authorization': f'Bearer {key}'}, timeout=60)
+    response = requests.post(f'{base.rstrip("/")}/v1/search', json=payload, headers={'Authorization': f'Bearer {key}'}, timeout=(5, 15))
     if not response.ok:
         raise RuntimeError(f'Ateve returned HTTP {response.status_code}; check credentials, access and API version.')
     data = response.json()
     if not isinstance(data.get('results'), list):
         raise ValueError('Unexpected Ateve response: expected results list.')
-    return [item for item in data['results'] if isinstance(item, dict)]
+    return [item for item in data['results'][:5] if isinstance(item, dict)]
 
 
 

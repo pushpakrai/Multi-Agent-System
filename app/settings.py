@@ -37,13 +37,17 @@ class Settings:
     requests_per_minute: int = 20
     semantic_policy_search: bool = False
     public_origin: str = ""
+    safety_backend: str = "moderation"
+    live_daily_limit: int = 30
 
     def __post_init__(self):
         if self.mode not in {"demo", "live"}:
             raise ValueError("TRIPDESK_MODE must be demo or live")
         if len(self.jwt_secret.encode()) < 32:
             raise ValueError("JWT signing secret must contain at least 32 bytes")
-        if self.session_seconds < 60 or self.requests_per_minute < 1:
+        if self.safety_backend not in {"moderation", "nemo"}:
+            raise ValueError("Invalid safety backend")
+        if self.session_seconds < 60 or self.requests_per_minute < 1 or self.live_daily_limit < 1:
             raise ValueError("Invalid session duration or request limit")
 
     @classmethod
@@ -54,10 +58,13 @@ class Settings:
         secret = os.getenv("TRIPDESK_JWT_SECRET", "")
         if secure and not secret:
             raise ValueError("Set TRIPDESK_JWT_SECRET before enabling secure cookies")
+        mode = os.getenv("TRIPDESK_MODE", "auto").lower()
+        if mode == "auto":
+            mode = "live" if os.getenv("OPENAI_API_KEY", "").strip() else "demo"
         return cls(
             data_dir=directory,
             jwt_secret=secret or _local_secret(directory),
-            mode=os.getenv("TRIPDESK_MODE", "demo").lower(),
+            mode=mode,
             checkpoint_dsn=os.getenv("TRIPDESK_CHECKPOINT_DSN", ""),
             secure_cookies=secure,
             allow_registration=_flag("TRIPDESK_ALLOW_REGISTRATION", True),
@@ -65,4 +72,6 @@ class Settings:
             requests_per_minute=int(os.getenv("TRIPDESK_REQUESTS_PER_MINUTE", "20")),
             semantic_policy_search=_flag("TRIPDESK_SEMANTIC_POLICY_SEARCH"),
             public_origin=os.getenv("TRIPDESK_PUBLIC_ORIGIN", "").rstrip("/"),
+            safety_backend=os.getenv("TRIPDESK_SAFETY_BACKEND", "moderation"),
+            live_daily_limit=int(os.getenv("TRIPDESK_LIVE_DAILY_LIMIT", "30")),
         )
