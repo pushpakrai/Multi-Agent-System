@@ -1,0 +1,161 @@
+from dataclasses import replace
+from pathlib import Path
+import os
+
+import jwt
+import pytest
+from fastapi.testclient import TestClient
+
+from app.auth import COOKIE
+from app.main import create_app
+from app.settings import Settings
+
+PASSWORD = "local-test-passphrase"
+
+
+@pytest.fixture
+def settings(tmp_path):
+    return Settings(tmp_path, "x"*48)
+
+
+@pytest.fixture
+def client(settings):
+    with TestClient(create_app(settings)) as c:
+        yield c
+
+
+def register(c, name="alice"):
+    return c.post("/api/register", json={"username":name, "password":PASSWORD})
+
+
+def login(c, name="alice", password=PASSWORD):
+    return c.post("/api/login", json={"username":name, "password":password})
+
+
+def chat(c, question):
+    return c.post("/api/chat", json={"question":question})
+
+
+def decide(c, token, approved=False):
+    return c.post("/api/approve", json={"approval_id":token, "approved":approved})
+
+
+def test_login_required_and_logout_revokes_token(client):
+    assert chat(client, "What is a layover?").status_code == 401
+    auth = register(client)
+    assert auth.status_code == 201
+    assert "HttpOnly" in auth.headers["set-cookie"] and "SameSite=strict" in auth.headers["set-cookie"]
+    original = client.cookies.get(COOKIE)
+    assert chat(client, "What is a layover?").status_code == 200
+    assert client.post("/api/logout", json={}).status_code == 200
+    client.cookies.set(COOKIE, original)
+    assert client.get("/api/session").status_code == 401
+    client.cookies.clear()
+    assert login(client).status_code == 200
+
+
+def test_password_and_registration(client):
+    assert register(client, "Alice").status_code == 201
+    assert register(client, "alice").status_code == 409
+    assert login(client, password="wrong-long-password").status_code == 401
+    assert login(client, "missing").status_code == 401
+    assert client.post("/api/register", json={"username":"bad", "password":"short"}).status_code == 422
+
+
+def test_forged_or_expired_token_rejected(client, settings):
+    register(client)
+    token = client.cookies.get(COOKIE)
+    claims = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"], options={"verify_aud":False})
+    client.cookies.clear()
+    client.cookies.set(COOKIE, jwt.encode(claims, "different-key"*4, algorithm="HS256"))
+    assert client.get("/api/session").status_code == 401
+    claims["exp"] = 1
+    client.cookies.set(COOKIE, jwt.encode(claims, settings.jwt_secret, algorithm="HS256"))
+    assert client.get("/api/session").status_code == 401
+
+
+def test_mutations_reject_form_and_cross_origin(client):
+    assert client.post("/api/register", data={"username":"alice"}).status_code == 415
+    assert client.post("/api/register", json={"username":"alice", "password":PASSWORD}, headers={"Origin":"https://unrelated.test"}).status_code == 403
+    assert register(client).status_code == 201
+    assert client.post("/api/chat", json={"question":"Cancel my booking."}, headers={"Origin":"https://unrelated.test"}).status_code == 403
+
+
+def test_routes_and_safe_metadata(client):
+    register(client)
+    for q, route in [("What is a layover?", "support"),
+                     ("How do I change a flight date?", "booking"),
+                     ("What are the current baggage rules?", "research")]:
+        res = chat(client, q)
+        assert res.status_code == 200, res.text
+        reply = res.json()
+        assert reply["route"] == route
+        assert not {"results","context","memory"} & set(reply)
+        assert reply["mode"] == "demo"
+        if route == "booking":
+            assert reply["policy_sources"] and reply["policy_mode"] == "bm25"
+        if route == "research":
+            assert "unavailable" in reply["answer"].lower()
+            assert not reply["policy_sources"] # previous checkpoint fields reset
+    assert len(client.get("/api/session").json()["history"]) == 3
+
+
+def test_approval_ownership_replay_and_restart(settings):
+    with TestClient(create_app(settings)) as c:
+        register(c)
+        first = chat(c, "Cancel my hotel reservation.").json()
+        token = first["approval_id"]
+        assert chat(c, "What is a layover?").status_code == 409
+        assert decide(c, "invalid").status_code == 409
+        assert c.post("/api/approve", json={"approval_id": token, "approved":"true"}).status_code == 422
+        register(c, "bob")
+        assert c.get("/api/session").json()["pending"] is None
+        assert decide(c, token).status_code == 409
+        chat(c, "What is a layover?")
+        bob_token = c.cookies.get(COOKIE)
+        assert login(c).status_code == 200
+        alice_token = c.cookies.get(COOKIE)
+        assert c.get("/api/session").json()["history"] == []
+    with TestClient(create_app(settings)) as c:
+        c.cookies.set(COOKIE, alice_token)
+        assert c.get("/api/session").json()["pending"]["approval_id"] == token
+        reply = decide(c, token).json()
+        assert "declined" in reply["answer"]
+        assert decide(c, token).status_code == 409
+        second = chat(c, "Cancel my hotel reservation.").json()
+        assert second["approval_id"] != token
+        assert decide(c, token).status_code == 409
+        assert "No external booking changes" in decide(c, second["approval_id"], True).json()["answer"]
+        assert len(c.get("/api/session").json()["history"]) == 2
+        c.cookies.set(COOKIE, bob_token)
+        assert len(c.get("/api/session").json()["history"]) == 1
+
+
+def test_rate_limit_and_disabled_registration(settings):
+    with TestClient(create_app(replace(settings, requests_per_minute=1))) as c:
+        register(c)
+        assert chat(c, "What is a layover?").status_code == 200
+        assert chat(c, "What is a layover?").status_code == 429
+    with TestClient(create_app(replace(settings, allow_registration=False))) as c:
+        assert register(c, "other").status_code == 403
+        assert login(c).status_code == 200
+
+
+def test_blocked_demo_input_not_in_history(client):
+    register(client)
+    result = chat(client, "1234567890123456").json()
+    assert result["route"] == "guardrails"
+    assert client.get("/api/session").json()["history"] == []
+
+
+@pytest.mark.skipif(not os.getenv("TRIPDESK_TEST_POSTGRES_DSN"), reason="Postgres test DSN not configured")
+def test_postgres_checkpoint_survives_restart(settings):
+    cfg = replace(settings, checkpoint_dsn=os.environ["TRIPDESK_TEST_POSTGRES_DSN"])
+    with TestClient(create_app(cfg)) as c:
+        register(c)
+        token = chat(c, "Cancel my flight.").json()["approval_id"]
+        session_token = c.cookies.get(COOKIE)
+    with TestClient(create_app(cfg)) as c:
+        c.cookies.set(COOKIE, session_token)
+        assert c.get("/api/session").json()["pending"]["approval_id"] == token
+        assert decide(c, token, True).status_code == 200

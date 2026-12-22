@@ -1,25 +1,40 @@
 # ✈️ TripDesk AI — Multi-Agent Travel Support
 
-Ask **“How do I cancel my hotel reservation?”** and the assistant explains the steps. Say **“Cancel my hotel reservation”** and the chat pauses for approval. A LangGraph supervisor decides which path to take.
+An authenticated travel support application with LangGraph orchestration, source-aware research, sample policy retrieval, durable approval workflows, and a browser-based chat interface.
 
-TripDesk AI is a Python and FastAPI demo for travel questions, booking guidance and web research. The browser interface, titled **Travel Support AI**, shows the selected route and the evidence behind research answers.
+**Python 3.12 · FastAPI · LangGraph · SQLite / PostgreSQL · JWT · Docker**
 
-> **Demo only.** Approving a request returns a confirmation. No airline, hotel or payment system is connected. Use fictional travel details.
+> TripDesk is a demonstration application. Approval never changes a real reservation or makes a payment. Use fictional travel information.
 
-## 🧭 Try the four routes
+## ✨ Features
 
-| Example question | Expected route | What to look for |
-| --- | --- | --- |
-| What should I pack for a weekend at the beach? | `support` | General advice without a web search |
-| How do I change a flight date myself? | `booking` | Instructions for changing a reservation |
-| What are the current cabin baggage rules for Air India? | `research` | A search query and numbered sources, or a warning if no results come back |
-| Change my flight to next Friday. | `approval` | **Approve** and **Reject** buttons that resume the paused workflow |
+| Capability | Implementation |
+| --- | --- |
+| 🤖 Agent routing | Four paths for support, booking guidance, research, and approval |
+| 🔐 Authentication | Password hashing with scrypt, signed JWT cookies, expiration and server-side revocation |
+| 💾 Persistence | SQLite accounts, session records and chat history. LangGraph checkpoints use SQLite by default or configured PostgreSQL |
+| 👤 Human approval | Pending decisions survive restarts; approval identifiers are bound to the authenticated account |
+| 📚 Policy retrieval | BM25 over fictional sample guidance; optional OpenAI embeddings and Reciprocal Rank Fusion |
+| 🔎 Live research | Ateve web evidence, numbered citation checks and optional Highlights/full-text token comparison |
+| 🧠 Memory | Local conversation history and optional Pinecone semantic recall in live mode |
+| 🛡️ Safety | NeMo input/output checks in live mode, origin and JSON checks for mutations, per-account request limits |
+| 🧪 Quality checks | Offline integration tests, a 20-prompt routing evaluation and GitHub Actions |
+| 🐳 Deployment | Dockerfile and Docker Compose for a single-worker local deployment |
 
-Try the two flight-change prompts in separate turns. The **Agent activity** panel shows why the supervisor chose the booking route. The approval route asks you to decide before sending another message.
+### 🧭 Try the four routes
 
-## 🚀 Run locally
+| Sample prompt | Expected route |
+| --- | --- |
+| What should I pack for a weekend at the beach? | Support |
+| How do I change a flight date myself? | Booking |
+| What are the current baggage rules for Air India? | Research |
+| Change my flight to next Friday. | Approval |
 
-Use Python 3.12 and credentials for OpenAI, [Ateve](https://ateve.ai/) and Pinecone. If you already have the code, open the repository root and skip the first two commands.
+## 🚀 Start in offline demo mode
+
+The default mode uses deterministic routing rules and sample responses. No external model, search, or vector database credentials are required. It exercises the same graph structure and real checkpointing used by live mode. The demo safety filter is intentionally limited and is not a substitute for NeMo Guardrails.
+
+Clone and install with Python 3.12.
 
 ```bash
 git clone https://github.com/pushpakrai/Multi-Agent-System.git
@@ -27,112 +42,118 @@ cd Multi-Agent-System
 python -m venv .venv
 ```
 
-Activate the virtual environment using the command for your shell.
+Activate the environment with `source .venv/bin/activate` on macOS/Linux or `.\.venv\Scripts\Activate.ps1` in Windows PowerShell.
 
-| Shell | Command |
-| --- | --- |
-| Windows PowerShell | `.\.venv\Scripts\Activate.ps1` |
-| macOS or Linux with Bash or Zsh | `source .venv/bin/activate` |
+```bash
+python -m pip install -r requirements-core.txt
+python -m uvicorn app.main:app --reload
+```
+
+Open [TripDesk](http://127.0.0.1:8000). Create an account with a unique password of at least 12 characters. Ask one of the sample questions. If a request pauses for approval, refresh the page or restart the server and sign in again to resume it.
+
+The [interactive API documentation](http://127.0.0.1:8000/docs) is available locally. By default, the service binds to loopback.
+
+## ⚙️ Configure live AI mode
+
+Install the external service integrations.
 
 ```bash
 python -m pip install -r requirements.txt
 ```
 
-Create a local `.env` file beside [requirements.txt](requirements.txt). Fill in the first three values. The remaining lines show the defaults.
+Copy [`.env.example`](.env.example) to `.env` and set `TRIPDESK_MODE=live`. Configure `OPENAI_API_KEY`, `ATEVE_API_KEY` and optionally `PINECONE_API_KEY`. API calls may incur charges. The OpenAI model defaults to `gpt-4o-mini`; NeMo's model is configured in [guardrails/config.yml](guardrails/config.yml).
 
-```dotenv
-OPENAI_API_KEY=
-ATEVE_API_KEY=
-PINECONE_API_KEY=
+An existing Pinecone index must be dense, cosine and 1,536-dimensional. The app attempts to initialize it when semantic memory is used. If semantic memory is unavailable, local account history remains available. Live safety checks fail closed on service errors.
 
-OPENAI_MODEL=gpt-4o-mini
-ATEVE_BASE_URL=https://api.ateve.ai
-PINECONE_INDEX_NAME=travel-support-memory
-PINECONE_CLOUD=aws
-PINECONE_REGION=us-east-1
+Sample policy documents live in [app/data/sample_policies.json](app/data/sample_policies.json). They are fictional guidance, never current airline rules. Set `TRIPDESK_SEMANTIC_POLICY_SEARCH=true` to add OpenAI embedding similarity to BM25 results using Reciprocal Rank Fusion. If the embedding service fails, retrieval falls back to BM25.
+
+Live research uses Ateve. Compare mode makes an additional answer-generation call only when the returned sources include both Highlights and full text. The UI shows answer-generation token usage when provided. Citation checks verify numbered references against returned URLs; they do not prove each claim is supported.
+
+## 🏗️ Research and approvals
+
+```mermaid
+flowchart TD
+    A[Authenticated chat] --> G{Input safety}
+    G -->|Allowed| S[Supervisor]
+    G -->|Blocked| B[Blocked response]
+    S --> U[Support]
+    S --> K[Booking guidance]
+    S --> R[Web research]
+    S --> H[Approval interrupt]
+    U --> V[Response]
+    K --> V
+    R --> V
+    V --> C[Output safety and citation checks]
+    H --> D{User decision}
+    D --> F[Fixed simulation result]
+    C --> J[Account history]
+    F --> J
 ```
 
-Keep credentials out of Git. API calls and index storage may incur charges. At startup the app creates the Pinecone index if it is missing. An existing index must use **dense vectors, 1,536 dimensions and cosine similarity**. NVIDIA NeMo Guardrails uses the model specified separately in [guardrails/config.yml](guardrails/config.yml).
+Graph state is checkpointed with a thread identifier derived from the account. A pending decision is read directly from the persisted graph. A second account cannot resume that decision. Completed approval identifiers cannot be reused.
+
+The public API returns the answer, route, source metadata, retrieval mode and available usage. Raw search excerpts and private recalled memory remain server-side.
+
+### 🗃️ Optional PostgreSQL checkpoints
+
+For local development, SQLite works without another service. To use PostgreSQL for LangGraph checkpoints, supply a DSN in `TRIPDESK_CHECKPOINT_DSN` for a database you control. The application initializes the LangGraph checkpoint tables on startup. Accounts, sign-in sessions, rate limits and local history still use SQLite.
+
+Changing the checkpoint backend does not migrate previous conversations or approvals. Keep the chosen backend and local data directory stable across restarts.
+
+## 🔌 API
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/health` | Local service status and mode |
+| POST | `/api/register` | Create an account if registration is enabled |
+| POST | `/api/login` | Sign in |
+| POST | `/api/logout` | Revoke the current session |
+| GET | `/api/session` | Account, recent history and pending approval |
+| POST | `/api/chat` | Submit a question |
+| POST | `/api/approve` | Resume a pending simulated decision |
+
+JSON requests must preserve the account cookie. Authentication failure returns 401, an unresolved or invalid approval returns 409, the rate limiter returns 429, and unavailable live dependencies can return 502. Do not put real travel records or passwords in chat questions.
+
+## 🧪 Tests and evaluation
 
 ```bash
-python -m uvicorn app.main:app --reload
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+python evaluate_routes.py --demo
 ```
 
-Open the [chat interface](http://127.0.0.1:8000/) or [interactive API docs](http://127.0.0.1:8000/docs). Start with the chat page to establish a session.
+The tests exercise real LangGraph execution and SQLite persistence, JWT validation/revocation, account isolation, approval replay protection, rate limits, policy retrieval and citation-reference checks. The PostgreSQL integration test runs when `TRIPDESK_TEST_POSTGRES_DSN` is set to a disposable test database.
 
-## 🔎 Inspect a research answer
-
-Ask the baggage question above with **Compare full text vs Highlights** enabled. In **Agent activity**, inspect the search query, source links and publication dates. Expand **Raw Ateve results** and **Evidence sent to LLM** to see how the source text was selected.
-
-The search client requests up to five results and up to 5,000 characters of text per result. With results available, comparison mode makes an extra model call using the longer text. The UI compares the input tokens reported for the two answers. Check that both Highlights and text are present before interpreting the numbers. This comparison covers answer generation only.
-
-The model is prompted to cite sources. Verify important travel details with the relevant airline, airport or government agency.
-
-## ⚙️ How the workflow runs
-
-1. [FastAPI](app/main.py) reads the `travel_session` cookie and checks the question through [NeMo Guardrails](guardrails/prompts.yml).
-2. [Pinecone memory](app/services/memory.py) uses OpenAI `text-embedding-3-small` embeddings to recall up to four relevant turns from the session.
-3. The [supervisor](app/agents.py) uses LangChain and structured OpenAI output to select a route. Support and booking supply instructions to the shared response node. Research adds [Ateve evidence](app/services/ateve.py).
-4. The [LangGraph workflow](app/graph.py) checks generated answers before returning them. For human-in-the-loop approval, a LangGraph interrupt pauses execution until the user decides. The workflow then returns a fixed message.
-5. The app attempts to save the completed turn in Pinecone. The UI reports whether the write succeeded.
-
-**Session limits.** The server keeps sessions, pending approvals and graph checkpoints in process memory. Restarting it loses that state. Conversation text and embeddings stored in Pinecone can persist after a restart. Use one local server process and avoid personal or payment data.
-
-## 🔌 Try the API
-
-| Request | Purpose |
-| --- | --- |
-| `GET /` | Start or resume a browser session |
-| `POST /api/chat` | Send a question of 1–4,000 characters and an optional `compare` flag |
-| `POST /api/approve` | Resume a pending request with its `approval_id` and an `approved` boolean |
-
-With the server running, this Python example keeps the same cookie across requests and rejects the simulated change if the supervisor requests approval.
-
-```python
-import requests
-
-base = "http://127.0.0.1:8000"
-with requests.Session() as session:
-    session.get(base + "/", timeout=10).raise_for_status()
-    response = session.post(
-        base + "/api/chat",
-        json={"question": "Cancel my hotel reservation.", "compare": False},
-        timeout=180,
-    )
-    response.raise_for_status()
-    reply = response.json()
-    print(reply["route"], reply.get("answer") or reply.get("approval"))
-
-    if "approval_id" in reply:
-        decision = session.post(
-            base + "/api/approve",
-            json={"approval_id": reply["approval_id"], "approved": False},
-            timeout=90,
-        )
-        decision.raise_for_status()
-        print(decision.json()["answer"])
-```
-
-If the API returns **401**, open `/` again and reuse its session cookie. A **409** means a decision is still pending or the approval ID does not match the session. For **502**, check the server logs for the failed service.
-
-## 🧪 Evaluate the supervisor
-
-To use the optional routing check, place `evaluate_routes.py` beside `requirements.txt`. It contains 20 synthetic prompts, five per route, including paired requests for advice and action.
-
-```bash
-python evaluate_routes.py
-```
-
-The default command previews the cases offline. To evaluate the configured OpenAI model, run the command below. It makes one supervisor invocation per prompt and may incur API charges.
+The evaluator contains 20 labelled single-turn prompts. Preview them with `python evaluate_routes.py`. Run `--demo` for the deterministic rules or `--run` with an OpenAI key for the live supervisor. The latter makes paid calls and measures routing only.
 
 ```bash
 python evaluate_routes.py --run > routing-report.json
 ```
 
-Review `approval_misroutes` first. It counts requests for an action that the supervisor sent to a different route. The JSON report lists each expected and actual route. Failed calls count against the overall score and appear separately under `errors`.
+Results include correctly routed requests, misroutes, provider errors and approval misroutes. Demo results do not measure live model accuracy.
 
-This check uses empty conversation history and calls the supervisor directly. Answer quality, web search, guardrails and approval execution need separate tests.
+## 🐳 Docker
+
+Copy `.env.example` to `.env`, then run:
+
+```bash
+docker compose up --build
+```
+
+The default image installs the offline dependencies. For live mode, configure credentials, set `TRIPDESK_MODE=live`, and build with `INSTALL_LIVE=true`. The Compose volume retains local account data and checkpoints. An external PostgreSQL DSN must be reachable from the container.
+
+## 🔐 Deployment considerations
+
+- For a local demo, the service generates a signing key inside the ignored data directory. For HTTPS deployment, set a strong `TRIPDESK_JWT_SECRET` and enable `TRIPDESK_SECURE_COOKIES`.
+- Run one API worker. Per-account workflow locks are currently in process memory. Multi-worker operation requires a distributed lock or database-based workflow claim mechanism.
+- Review public registration, ingress limits, proxy configuration, privacy and data-retention requirements before exposing the service. Keep database files and model credentials private.
+- LangSmith tracing is optional and may transmit workflow data to an external service. Enable it only for suitable test traffic.
+- Checkpoints and saved history contain chat text. Use synthetic data. The current app does not implement account deletion or automatic history expiry.
+- A process interruption after a graph completes but before its history write can leave the latest answer absent from the history list.
+- NeMo checks, model evaluations and citation validation cannot guarantee factual accuracy or safety.
 
 ## 📄 Source and license
 
-The original application is distributed under the [Apache License 2.0](LICENSE). This edition updates the setup instructions and examples and documents an optional routing evaluation.
+Based on the [Apache-2.0 licensed Travel Support Agent project](https://github.com/entbappy/Travel-Tourism-Customer-Support-Multi-Agent-System). This edition adds authentication, persistent state, offline execution, sample-policy retrieval, tests and container/CI configuration.
+
+See [LICENSE](LICENSE).

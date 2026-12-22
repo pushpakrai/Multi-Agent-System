@@ -1,3 +1,4 @@
+# Modified for TripDesk AI: authentication, persistence, testing and workflow updates (2026).
 import os 
 import requests
 
@@ -16,7 +17,7 @@ def search(query, domains=None):
     data = response.json()
     if not isinstance(data.get('results'), list):
         raise ValueError('Unexpected Ateve response: expected results list.')
-    return data['results']
+    return [item for item in data['results'] if isinstance(item, dict)]
 
 
 

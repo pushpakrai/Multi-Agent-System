@@ -1,9 +1,5 @@
-langgraph>=1,<2
+# Modified for TripDesk AI: authentication, persistence, testing and workflow updates (2026).
+-r requirements-core.txt
 langchain-openai>=1,<2
-fastapi>=0.115,<1
-uvicorn>=0.30,<1
-jinja2>=3.1,<4
-python-dotenv>=1,<2
-requests>=2.32,<3
 nemoguardrails>=0.24.1,<0.26
 pinecone>=7,<9

@@ -1,0 +1,16 @@
+services:
+  tripdesk:
+    build:
+      context: .
+      args:
+        INSTALL_LIVE: ${INSTALL_LIVE:-false}
+    env_file: .env
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      TRIPDESK_DATA_DIR: /app/data
+    volumes:
+      - tripdesk-data:/app/data
+
+volumes:
+  tripdesk-data:

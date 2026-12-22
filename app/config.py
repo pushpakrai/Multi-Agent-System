@@ -1,14 +1,10 @@
-from pathlib import Path
-from dotenv import load_dotenv
-import os
+# Modified for TripDesk AI: authentication, persistence, testing and workflow updates (2026).
 from functools import lru_cache
-from langchain_openai import ChatOpenAI
-
-
-ROOT = Path(__file__).resolve().parents[1]
-load_dotenv(ROOT / '.env')
+import os
+from app.settings import ROOT
 
 
 @lru_cache(maxsize=1)
 def get_llm():
-    return ChatOpenAI(model=os.getenv('OPENAI_MODEL', 'gpt-4o-mini'), temperature=0, timeout=60, max_retries=1)
+    from langchain_openai import ChatOpenAI
+    return ChatOpenAI(model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"), temperature=0, timeout=60, max_retries=1)

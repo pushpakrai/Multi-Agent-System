@@ -1,0 +1,6 @@
+[
+  {"id":"P1","title":"Reservation changes (sample)","text":"To change a flight or hotel reservation, open your booking in the provider's website or account. Review the fare or room terms, select the new date, and check the displayed difference or fee before confirming. Contact the provider if self-service is unavailable."},
+  {"id":"P2","title":"Cancellation and refund (sample)","text":"Before cancelling a reservation, review the cancellation window, payment method and refund eligibility on your original booking. Follow the provider's cancellation procedure. Keep the cancellation confirmation and contact the provider for refund status."},
+  {"id":"P3","title":"Booking passengers and seats (sample)","text":"Use the provider's booking page to enter passenger details and select available seats. Review the passenger information and full price before confirming. To correct passenger details or add a traveller later, check the provider's amendment options."},
+  {"id":"P4","title":"Trip preparation (sample)","text":"Before departure, check travel documents, luggage allowances with the carrier, and any accessibility needs. Pack essentials in an accessible bag and keep copies of important documents securely."}
+]
