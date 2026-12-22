@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 class Credentials(BaseModel):
-    username: str = Field(min_length=3, max_length=40, pattern=r"^[a-zA-Z0-9_.-]+$")
+    username: str = Field(min_length=3, max_length=120, pattern=r"^[a-zA-Z0-9_.+\-]+(@[a-zA-Z0-9.\-]+)?$")
     password: str = Field(min_length=12, max_length=128)
 
 

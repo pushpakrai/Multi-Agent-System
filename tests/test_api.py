@@ -187,3 +187,14 @@ def test_public_origin_behind_https_proxy(settings):
                       headers={"Origin": "https://evil.example"}).status_code == 403
         assert c.post("/api/register", json={"username": "proxyuser", "password": PASSWORD},
                       headers={"Origin": "https://tripdesk.example"}).status_code == 201
+
+
+def test_email_identifier_registration_login_and_duplicate(client):
+    credentials = {"username": "Example.User+travel@example.com", "password": PASSWORD}
+    result = client.post("/api/register", json=credentials)
+    assert result.status_code == 201, result.text
+    assert result.json()["username"] == "example.user+travel@example.com"
+    assert client.post("/api/logout", json={}).status_code == 200
+    assert client.post("/api/login", json=credentials).status_code == 200
+    assert client.post("/api/register", json=credentials).status_code == 409
+    assert client.post("/api/register", json={"username": "bad@@example.com", "password": PASSWORD}).status_code == 422

@@ -49,7 +49,7 @@ python -m pip install -r requirements-core.txt
 python -m uvicorn app.main:app --reload
 ```
 
-Open [TripDesk](http://127.0.0.1:8000). Create an account with a unique password of at least 12 characters. Ask one of the sample questions. If a request pauses for approval, refresh the page or restart the server and sign in again to resume it.
+Open [TripDesk](http://127.0.0.1:8000). Create an account with a username or email-style identifier and a unique password of at least 12 characters. Email identifiers are not verified and do not provide Google sign-in or password recovery. Ask one of the sample questions. If a request pauses for approval, refresh the page or restart the server and sign in again to resume it.
 
 The [interactive API documentation](http://127.0.0.1:8000/docs) is available locally. By default, the service binds to loopback.
 

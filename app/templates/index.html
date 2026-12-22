@@ -21,8 +21,8 @@
     <section id="auth-panel" class="panel auth-panel">
       <h2>Sign in or create an account</h2>
       <form id="auth-form">
-        <label for="username">Username</label>
-        <input id="username" name="username" minlength="3" maxlength="40" pattern="[a-zA-Z0-9_.\-]+" autocomplete="username" required>
+        <label for="username">Username or email</label>
+        <input id="username" name="username" minlength="3" maxlength="120" pattern="[a-zA-Z0-9_.+\-]+(@[a-zA-Z0-9.\-]+)?" autocomplete="username" required>
         <label for="password">Password</label>
         <input id="password" name="password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required>
         <div class="auth-actions">
@@ -30,7 +30,7 @@
           <button type="button" id="register" class="secondary">Create account</button>
         </div>
       </form>
-      <p class="muted">Use a unique password of at least 12 characters. Your account keeps chat history and pending approvals together.</p>
+      <p class="muted">Create a TripDesk account with a unique password of at least 12 characters. Email identifiers are not verified and do not enable Google sign-in. Demo accounts and chat history can disappear when free hosting restarts.</p>
       <p id="auth-error" role="alert" class="error"></p>
     </section>
 
