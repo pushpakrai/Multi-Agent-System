@@ -36,6 +36,7 @@ class Settings:
     session_seconds: int = 86400
     requests_per_minute: int = 20
     semantic_policy_search: bool = False
+    public_origin: str = ""
 
     def __post_init__(self):
         if self.mode not in {"demo", "live"}:
@@ -63,4 +64,5 @@ class Settings:
             session_seconds=int(os.getenv("TRIPDESK_SESSION_SECONDS", "86400")),
             requests_per_minute=int(os.getenv("TRIPDESK_REQUESTS_PER_MINUTE", "20")),
             semantic_policy_search=_flag("TRIPDESK_SEMANTIC_POLICY_SEARCH"),
+            public_origin=os.getenv("TRIPDESK_PUBLIC_ORIGIN", "").rstrip("/"),
         )

@@ -43,7 +43,8 @@ def require_json_origin(request: Request):
     if request.headers.get("content-type", "").split(";", 1)[0].lower() != "application/json":
         raise HTTPException(415, "Use application/json.")
     origin = request.headers.get("origin")
-    if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
+    expected_origin = request.app.state.settings.public_origin or f"{request.url.scheme}://{request.url.netloc}"
+    if origin and origin != expected_origin:
         raise HTTPException(403, "Cross-origin request refused.")
 
 

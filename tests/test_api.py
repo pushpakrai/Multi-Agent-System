@@ -178,3 +178,12 @@ def test_uncertain_review_does_not_claim_booking_approval(settings, monkeypatch)
         assert "approved" not in reply["answer"].lower()
         assert reply["decision_audit"]["review_kind"] == "uncertain"
         assert decide(c, pending["approval_id"], True).status_code == 409
+
+
+def test_public_origin_behind_https_proxy(settings):
+    configured = replace(settings, public_origin="https://tripdesk.example")
+    with TestClient(create_app(configured)) as c:
+        assert c.post("/api/register", json={"username": "proxyuser", "password": PASSWORD},
+                      headers={"Origin": "https://evil.example"}).status_code == 403
+        assert c.post("/api/register", json={"username": "proxyuser", "password": PASSWORD},
+                      headers={"Origin": "https://tripdesk.example"}).status_code == 201

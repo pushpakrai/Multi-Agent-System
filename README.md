@@ -145,6 +145,7 @@ The default image installs the offline dependencies. For live mode, configure cr
 ## 🔐 Deployment considerations
 
 - For a local demo, the service generates a signing key inside the ignored data directory. For HTTPS deployment, set a strong `TRIPDESK_JWT_SECRET` and enable `TRIPDESK_SECURE_COOKIES`.
+- When behind an HTTPS-terminating proxy, set `TRIPDESK_PUBLIC_ORIGIN` to the exact public origin (for example, `https://your-service.onrender.com`) so cookie-authenticated POST requests validate correctly.
 - Run one API worker. Per-account workflow locks are currently in process memory. Multi-worker operation requires a distributed lock or database-based workflow claim mechanism.
 - Review public registration, ingress limits, proxy configuration, privacy and data-retention requirements before exposing the service. Keep database files and model credentials private.
 - LangSmith tracing is optional and may transmit workflow data to an external service. Enable it only for suitable test traffic.
